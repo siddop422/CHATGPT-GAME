@@ -50,6 +50,8 @@ var settings := {
 }
 var waiting_rebind := ""
 var waiting_button: Button
+var _saved_edits: Array = []
+var _saved_player_position := Vector3(0, 30, 0)
 var settings_config := ConfigFile.new()
 
 const ACTIONS := {
@@ -208,9 +210,6 @@ func _load_saved_world() -> void:
 	health = float(config.get_value("player", "health", 100.0))
 	_load_control_bindings(config)
 
-
-var _saved_edits: Array = []
-var _saved_player_position := Vector3(0, 30, 0)
 
 
 func _load_control_bindings(config: ConfigFile) -> void:
@@ -506,7 +505,7 @@ func _show_main_menu() -> void:
 	column.add_child(_new_button("PLAY WORLD", _start_game))
 	column.add_child(_new_button("SETTINGS", _open_settings))
 	column.add_child(_new_button("SAVE WORLD", save_game))
-	column.add_child(_new_button("QUIT", func(): save_game(); get_tree().quit()))
+	column.add_child(_new_button("QUIT", Callable(self, "_quit_game")))
 	var footer := Label.new()
 	footer.text = "WASD move   •   Mouse look   •   E craft   •   F attack"
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -541,7 +540,7 @@ func _show_pause_menu() -> void:
 		_close_modal()
 		_show_main_menu()
 	))
-	column.add_child(_new_button("QUIT GAME", func(): save_game(); get_tree().quit()))
+	column.add_child(_new_button("QUIT GAME", Callable(self, "_quit_game")))
 
 
 func _open_settings() -> void:
@@ -982,5 +981,6 @@ func take_damage(amount: float) -> void:
 	player.take_damage(amount)
 
 
-func _notification_ready() -> void:
-	pass
+func _quit_game() -> void:
+	save_game()
+	get_tree().quit()
