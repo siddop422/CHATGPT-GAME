@@ -577,7 +577,6 @@ func _make_atlas() -> Texture2D:
 			image.set_pixel(TILE_SIZE + x, y, palettes[0][rng.randi_range(0, 2)])
 	image.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(image)
-	texture.set_size_override(Vector2i(64, 64))
 	return texture
 
 
