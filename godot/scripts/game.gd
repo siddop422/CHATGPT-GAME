@@ -1073,8 +1073,12 @@ func _update_hud() -> void:
 		return
 	var phase := "NIGHT" if _is_night() else "DAY"
 	var position := player.global_position
-	status_label.text = "BLOCKBOUND   |   %s   |   HP %d   |   X %d  Z %d   |   MOBS %d" % [
-		phase, roundi(player.health), roundi(position.x), roundi(position.z), mobs.size()
+	var connection_text := "OFFLINE"
+	if _network_session_active():
+		connection_text = "HOST" if multiplayer.is_server() else "JOINED"
+	var mob_count := mobs.size() + remote_mobs.size()
+	status_label.text = "BLOCKBOUND  |  %s  |  HP %d  |  X %d Z %d  |  MOBS %d  |  %s" % [
+		phase, roundi(player.health), roundi(position.x), roundi(position.z), mob_count, connection_text
 	]
 	_update_hotbar()
 
@@ -1231,6 +1235,16 @@ func _update_day_night() -> void:
 	environment_resource.ambient_light_energy = 0.22 if night else 0.8
 	environment_resource.fog_light_color = Color(0.12, 0.16, 0.23) if night else Color(0.64, 0.76, 0.84)
 
+	# Update the sky radiance gradually, not every rendered frame.
+	_sky_update_timer += get_process_delta_time()
+	if _sky_update_timer >= 1.0 and sky_shader_material != null:
+		_sky_update_timer = 0.0
+		var daylight := clampf(minf(day_time - 0.20, 0.80 - day_time) * 8.0, 0.0, 1.0)
+		sky_shader_material.set_shader_parameter("day_factor", daylight)
+		sky_shader_material.set_shader_parameter("sun_direction", sun.global_transform.basis.z.normalized())
+		sky_shader_material.set_shader_parameter("cloud_phase", day_time * 8.0)
+		sky_shader_material.set_shader_parameter("cloud_strength", 0.65 if bool(settings.clouds) else 0.0)
+
 
 func _is_night() -> bool:
 	return day_time < 0.23 or day_time > 0.77
@@ -1254,6 +1268,7 @@ func _spawn_nearby_mob() -> void:
 		return
 	var mob := MOB_SCRIPT.new() as VoxelMob
 	mob.position = Vector3(x + 0.5, surface + 1.1, z + 0.5)
+	mob.network_id = mob.get_instance_id()
 	add_child(mob)
 	mob.setup(self, kind, player)
 	mobs.append(mob)
