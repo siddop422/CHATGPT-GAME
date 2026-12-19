@@ -1,0 +1,35 @@
+; BLOCKBOUND: INFINITE WORLDS
+; Godot 4.8 stable | GL Compatibility renderer
+config_version=5
+
+[application]
+config/name="BLOCKBOUND: Infinite Worlds"
+config/description="An offline procedural voxel survival sandbox."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+
+[physics]
+3d/default_gravity=22.0
+3d/default_gravity_vector=Vector3(0, -1, 0)
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/default_filters/use_nearest_mipmap_filter=false
+environment/defaults/default_clear_color=Color(0.48, 0.68, 0.84, 1)
+environment/defaults/default_environment=""
+
+[gui]
+theme/default_font_multichannel_signed_distance_field=true
+
+[application/run]
+max_fps=120
