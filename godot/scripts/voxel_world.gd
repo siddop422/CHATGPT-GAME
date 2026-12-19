@@ -726,6 +726,23 @@ func force_refresh() -> void:
 	last_center = Vector2i(999999, 999999)
 	_queue_chunks(true)
 
+func clear_generated_chunks() -> void:
+	for data in chunks.values():
+		if is_instance_valid(data.root):
+			data.root.queue_free()
+	chunks.clear()
+	pending_chunks.clear()
+	last_center = Vector2i(999999, 999999)
+	fluid_frontier.clear()
+
+
+func rebuild_loaded_chunks() -> void:
+	var loaded: Array[Vector2i] = []
+	for key in chunks.keys():
+		loaded.append(key)
+	for coord in loaded:
+		_rebuild_chunk(coord)
+
 
 func _step_water_flow() -> void:
 	if fluid_frontier.is_empty():
