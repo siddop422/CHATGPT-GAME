@@ -269,20 +269,103 @@ func _create_environment() -> void:
 	environment_resource = Environment.new()
 	environment_resource.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.15, 0.35, 0.68)
-	sky_material.sky_horizon_color = Color(0.62, 0.77, 0.91)
-	sky_material.ground_bottom_color = Color(0.12, 0.16, 0.12)
-	sky_material.ground_horizon_color = Color(0.58, 0.65, 0.68)
-	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+
+	var sky_shader := Shader.new()
+	sky_shader.code = """
+shader_type sky;
+render_mode use_half_res_pass;
+
+uniform vec3 zenith : source_color = vec3(0.12, 0.34, 0.68);
+uniform vec3 horizon : source_color = vec3(0.70, 0.82, 0.94);
+uniform vec3 night_zenith : source_color = vec3(0.008, 0.014, 0.045);
+uniform vec3 night_horizon : source_color = vec3(0.045, 0.065, 0.12);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.78, 0.52);
+uniform vec3 sun_direction = vec3(0.0, 0.8, 0.2);
+uniform float day_factor : hint_range(0.0, 1.0) = 1.0;
+uniform float cloud_strength : hint_range(0.0, 1.0) = 0.65;
+uniform float cloud_phase = 0.0;
+uniform float cloud_coverage : hint_range(0.1, 0.95) = 0.56;
+
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash2(i);
+	float b = hash2(i + vec2(1.0, 0.0));
+	float c = hash2(i + vec2(0.0, 1.0));
+	float d = hash2(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+	float value = 0.0;
+	float amplitude = 0.5;
+	for (int i = 0; i < 4; i++) {
+		value += noise2(p) * amplitude;
+		p *= 2.03;
+		amplitude *= 0.5;
+	}
+	return value;
+}
+
+float hash3(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+void sky() {
+	vec3 direction = normalize(EYEDIR);
+	if (AT_HALF_RES_PASS) {
+		vec2 cloud_uv = direction.xz / max(direction.y + 0.18, 0.18);
+		float cloud_noise = fbm(cloud_uv * 1.55 + vec2(cloud_phase, cloud_phase * 0.23));
+		float cloud_mask = smoothstep(cloud_coverage, cloud_coverage + 0.18, cloud_noise);
+		cloud_mask *= smoothstep(-0.02, 0.32, direction.y);
+		COLOR = vec3(0.96, 0.98, 1.0);
+		ALPHA = clamp(cloud_mask * cloud_strength, 0.0, 0.72);
+	} else {
+		float elevation = smoothstep(-0.14, 0.80, direction.y);
+		vec3 day_sky = mix(horizon, zenith, pow(elevation, 0.82));
+		vec3 night_sky = mix(night_horizon, night_zenith, elevation);
+		vec3 color = mix(night_sky, day_sky, day_factor);
+		float sun_dot = max(dot(direction, normalize(sun_direction)), 0.0);
+		float sun_disk = pow(sun_dot, 650.0);
+		float sun_halo = pow(sun_dot, 30.0);
+		color += sun_color * (sun_disk * 3.0 + sun_halo * 0.18) * day_factor;
+		float stars = step(0.9986, hash3(floor(direction * 520.0)));
+		stars *= smoothstep(-0.04, 0.28, direction.y);
+		color += vec3(0.64, 0.76, 1.0) * stars * (1.0 - day_factor);
+		color = mix(color, vec3(0.94, 0.96, 1.0), HALF_RES_COLOR.a * 0.65);
+		COLOR = color;
+	}
+}
+"""
+	sky_shader_material = ShaderMaterial.new()
+	sky_shader_material.shader = sky_shader
+	sky.sky_material = sky_shader_material
+	sky_shader_material.set_shader_parameter("cloud_strength", 0.65)
 	environment_resource.sky = sky
 	environment_resource.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment_resource.ambient_light_color = Color(0.68, 0.75, 0.82)
 	environment_resource.ambient_light_energy = 0.8
 	environment_resource.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment_resource.glow_enabled = true
+	environment_resource.glow_intensity = 0.35
+	environment_resource.glow_bloom = 0.08
+	environment_resource.adjustment_enabled = true
+	environment_resource.adjustment_brightness = 1.0
+	environment_resource.adjustment_contrast = 1.04
+	environment_resource.adjustment_saturation = 1.08
 	environment_resource.fog_enabled = true
 	environment_resource.fog_light_color = Color(0.64, 0.76, 0.84)
-	environment_resource.fog_density = 0.006
+	environment_resource.fog_density = 0.005
+	environment_resource.fog_sun_scatter = 0.12
 	world_environment.environment = environment_resource
 	add_child(world_environment)
 
@@ -290,8 +373,10 @@ func _create_environment() -> void:
 	sun.name = "Sun and Moon"
 	sun.rotation_degrees = Vector3(-48, -30, 0)
 	sun.light_energy = 1.2
+	sun.light_color = Color(1.0, 0.95, 0.83)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_max_distance = 75.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 
 
