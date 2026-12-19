@@ -24,6 +24,7 @@ func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(48.0)
+	safe_margin = 0.02
 	collision_layer = 2
 	collision_mask = 1
 	var capsule := CapsuleShape3D.new()
@@ -60,12 +61,15 @@ func _physics_process(delta: float) -> void:
 	var direction := (global_transform.basis * Vector3(input_vector.x, 0, input_vector.y)).normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
 	var target_velocity := direction * speed
-	# Never cross into a chunk until its terrain and collision have been built.
+	# Build an adjacent chunk when needed. Do not leave stale velocity carrying
+	# the body across an unloaded boundary.
 	var predicted_position := global_position + Vector3(target_velocity.x, 0.0, target_velocity.z) * delta
-	if world != null and not world.is_chunk_loaded_at_position(predicted_position):
-		target_velocity = Vector3.ZERO
-	velocity.x = move_toward(velocity.x, target_velocity.x, 24.0 * delta)
-	velocity.z = move_toward(velocity.z, target_velocity.z, 24.0 * delta)
+	if world != null and not world.ensure_chunk_loaded_at_position(predicted_position):
+		velocity.x = 0.0
+		velocity.z = 0.0
+	else:
+		velocity.x = move_toward(velocity.x, target_velocity.x, 24.0 * delta)
+		velocity.z = move_toward(velocity.z, target_velocity.z, 24.0 * delta)
 
 	if not is_on_floor():
 		velocity.y -= gravity_strength * delta
@@ -129,7 +133,11 @@ func mine_target() -> void:
 		return
 	var collider: Object = hit.get("collider")
 	if collider is VoxelMob:
-		collider.take_damage(1.0)
+		var mob_damage := game.get_weapon_damage()
+		if game.is_network_client():
+			game.request_mob_damage(collider.network_id, mob_damage)
+		else:
+			collider.take_damage(mob_damage)
 		return
 	var position := Vector3i((hit.position - hit.normal * 0.025).floor())
 	var block := world.get_block_at(position)
@@ -143,7 +151,7 @@ func mine_target() -> void:
 	elif block == VoxelWorld.IRON_ORE:
 		drop = VoxelWorld.IRON_ORE
 	game.add_item(drop, 1)
-	world.set_block(position, VoxelWorld.AIR)
+	game.request_world_block_change(position, VoxelWorld.AIR)
 
 
 func place_target() -> void:
@@ -160,7 +168,7 @@ func place_target() -> void:
 		return
 	if world.get_block_at(position) != VoxelWorld.AIR:
 		return
-	if world.set_block(position, selected):
+	if game.request_world_block_change(position, selected):
 		game.add_item(selected, -1)
 
 
@@ -170,7 +178,11 @@ func attack_target() -> void:
 		return
 	var collider: Object = hit.get("collider")
 	if collider is VoxelMob:
-		collider.take_damage(3.0)
+		var damage := game.get_weapon_damage()
+		if game.is_network_client():
+			game.request_mob_damage(collider.network_id, damage)
+		else:
+			collider.take_damage(damage)
 
 
 func take_damage(amount: float) -> void:
