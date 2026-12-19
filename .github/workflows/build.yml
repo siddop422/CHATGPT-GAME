@@ -1,133 +1,133 @@
-name: Build BLOCKBOUND (Windows + Android)
+name: Build BLOCKBOUND (Godot Windows + Android)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "godot/**"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
-    inputs:
-      create_release:
-        description: "Publish a GitHub Release with the EXE and APK"
-        type: boolean
-        required: true
-        default: true
 
 permissions:
   contents: write
 
 jobs:
-  build-windows:
-    name: Build Windows EXE
+  export:
+    name: Export Windows EXE and Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Check out source
+      - name: Check out game
         uses: actions/checkout@v4
 
-      - name: Check Unity license secret
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
         run: |
-          if [ -z "$UNITY_LICENSE" ] || [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
-            echo "Missing Unity secrets. Add UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD in Settings > Secrets and variables > Actions. See README.md." >&2
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
+
+      - name: Download Godot 4.8 stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates/4.8.stable"
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip" -o "$HOME/godot/engine.zip"
+          unzip -q "$HOME/godot/engine.zip" -d "$HOME/godot"
+          chmod +x "$HOME/godot/Godot_v4.8-stable_linux.x86_64"
+          echo "GODOT_BIN=$HOME/godot/Godot_v4.8-stable_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: Install official Windows and Android export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz" -o "$HOME/godot/templates.tpz"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
+          unzip -p "$HOME/godot/templates.tpz" templates/windows_release_x86_64.exe > "$TEMPLATE_DIR/windows_release_x86_64.exe"
+          unzip -p "$HOME/godot/templates.tpz" templates/android_debug.apk > "$TEMPLATE_DIR/android_debug.apk"
+          printf "4.8.stable\n" > "$TEMPLATE_DIR/version.txt"
+
+      - name: Configure Android paths for Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" || true
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Import project and check scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --editor --path godot --import --quit
+          "$GODOT_BIN" --headless --path godot --quit-after 4 2>&1 | tee godot-check.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" godot-check.log; then
+            echo "Godot script check failed." >&2
             exit 1
           fi
 
-      - name: Build Windows player
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 2022.3.62f1
-          targetPlatform: StandaloneWindows64
-          buildsPath: build
-          buildName: BLOCKBOUND
-
-      - name: Upload Windows build
-        uses: actions/upload-artifact@v4
-        with:
-          name: BLOCKBOUND-Windows
-          path: build/StandaloneWindows64/
-          if-no-files-found: error
-          retention-days: 14
-
-  build-android:
-    name: Build Android APK
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Check Unity license secret
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      - name: Export Windows EXE
+        shell: bash
         run: |
-          if [ -z "$UNITY_LICENSE" ]; then
-            echo "Missing UNITY_LICENSE. Add your Unity Personal license file contents in Settings > Secrets and variables > Actions. See README.md." >&2
-            exit 1
-          fi
+          set -euo pipefail
+          mkdir -p build
+          "$GODOT_BIN" --headless --path godot --export-release "Windows Desktop" build/BLOCKBOUND.exe
 
-      - name: Build Android APK
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 2022.3.62f1
-          targetPlatform: Android
-          buildsPath: build
-          buildName: BLOCKBOUND.apk
-
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: BLOCKBOUND-Android-APK
-          path: build/Android/
-          if-no-files-found: error
-          retention-days: 14
-
-  package-release:
-    name: Package downloads
-    needs: [build-windows, build-android]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Windows build
-        uses: actions/download-artifact@v4
-        with:
-          name: BLOCKBOUND-Windows
-          path: package/Windows
-
-      - name: Download Android APK
-        uses: actions/download-artifact@v4
-        with:
-          name: BLOCKBOUND-Android-APK
-          path: package/Android
-
-      - name: Create ZIP downloads
+      - name: Export Android APK
+        shell: bash
         run: |
-          cd package
-          zip -qr ../BLOCKBOUND-Windows.zip Windows
-          zip -qr ../BLOCKBOUND-Windows-EXE-and-Android-APK.zip Windows Android
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path godot --export-debug "Android APK" build/BLOCKBOUND.apk
+          test -s build/BLOCKBOUND.apk
 
-      - name: Upload combined ZIP
+      - name: Package downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build
+          zip -q BLOCKBOUND-Windows.zip BLOCKBOUND.exe
+          zip -q BLOCKBOUND-Android-APK.zip BLOCKBOUND.apk
+          zip -q BLOCKBOUND-All-Platforms.zip BLOCKBOUND.exe BLOCKBOUND.apk
+          sha256sum BLOCKBOUND.exe BLOCKBOUND.apk BLOCKBOUND-All-Platforms.zip > SHA256SUMS.txt
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BLOCKBOUND-All-Platforms
-          path: BLOCKBOUND-Windows-EXE-and-Android-APK.zip
+          name: BLOCKBOUND-Windows-EXE-and-Android-APK
+          path: |
+            build/BLOCKBOUND.exe
+            build/BLOCKBOUND.apk
+            build/BLOCKBOUND-All-Platforms.zip
+            build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: ${{ inputs.create_release }}
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: blockbound-build-${{ github.run_number }}
-          name: BLOCKBOUND Build ${{ github.run_number }}
+          tag_name: godot-build-${{ github.run_number }}
+          name: BLOCKBOUND Godot Build ${{ github.run_number }}
           generate_release_notes: true
           files: |
-            BLOCKBOUND-Windows-EXE-and-Android-APK.zip
-            BLOCKBOUND-Windows.zip
-            package/Android/*.apk
+            build/BLOCKBOUND.exe
+            build/BLOCKBOUND.apk
+            build/BLOCKBOUND-All-Platforms.zip
+            build/SHA256SUMS.txt
