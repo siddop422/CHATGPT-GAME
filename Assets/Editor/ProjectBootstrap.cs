@@ -31,6 +31,7 @@ namespace Blockbound.Editor
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.siddop422.blockbound");
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.productName = "BLOCKBOUND - Infinite Worlds";
             PlayerSettings.companyName = "Siddop422 Games";
         }
