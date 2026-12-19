@@ -28,6 +28,17 @@ const RAW_MEAT := 17
 const WOOL := 18
 const IRON_INGOT := 19
 const FURNACE := 20
+const POLISHED_STONE := 21
+const BRICKS := 22
+const LANTERN := 23
+const CHEST := 24
+const OBSIDIAN := 25
+const STONE_PICKAXE := 26
+const IRON_PICKAXE := 27
+const WOODEN_SWORD := 28
+const STONE_SWORD := 29
+const IRON_SWORD := 30
+const MAX_ITEM_ID := IRON_SWORD
 
 const FACE_NORMALS := [
 	Vector3.UP, Vector3.DOWN, Vector3(0, 0, -1),
@@ -147,6 +158,19 @@ func is_chunk_loaded_at_position(position: Vector3) -> bool:
 		floori(position.x / CHUNK_SIZE),
 		floori(position.z / CHUNK_SIZE)
 	)
+	return chunks.has(coord)
+
+
+# Build the next chunk on demand at a boundary instead of freezing movement
+# while waiting for the background streaming queue to reach it.
+func ensure_chunk_loaded_at_position(position: Vector3) -> bool:
+	var coord := Vector2i(
+		floori(position.x / CHUNK_SIZE),
+		floori(position.z / CHUNK_SIZE)
+	)
+	if chunks.has(coord):
+		return true
+	_build_chunk(coord)
 	return chunks.has(coord)
 
 
@@ -306,6 +330,9 @@ func _build_chunk(coord: Vector2i) -> void:
 		for index in solid_indices:
 			faces.append(solid_vertices[index])
 		shape.set_faces(faces)
+		# Two-sided collision prevents a character from falling through the
+		# hollow triangle shell if a chunk is entered from its back side.
+		shape.backface_collision = true
 		shape_node.shape = shape
 		body.add_child(shape_node)
 		root.add_child(body)
@@ -482,7 +509,7 @@ func get_block_at(position: Vector3i) -> int:
 func set_block(position: Vector3i, block: int) -> bool:
 	if position.y <= 0 or position.y >= WORLD_HEIGHT:
 		return false
-	if block < AIR or block > FURNACE:
+	if block < AIR or block > OBSIDIAN:
 		return false
 	var natural := _natural_block(position.x, position.y, position.z)
 	if block == natural:
@@ -539,6 +566,11 @@ func _atlas_tile(block: int, face: int) -> int:
 		SNOW: return 12
 		BEDROCK: return 13
 		FURNACE: return 15
+		POLISHED_STONE: return 3
+		BRICKS: return 16
+		LANTERN: return 18
+		CHEST: return 19
+		OBSIDIAN: return 20
 		_: return 3
 
 
@@ -560,13 +592,14 @@ func _append_face(
 			point.y += lift
 		vertices.append(point)
 		normals.append(FACE_NORMALS[face])
-	var base_u := float(tile % 4) * 0.25 + 0.001
-	var base_v := float(int(tile / 4)) * 0.25 + 0.001
-	var step := 0.248
+	var base_u := float(tile % 8) * 0.125 + 0.001
+	var base_v := float(int(tile / 8)) * 0.25 + 0.001
+	var step_u := 0.123
+	var step_v := 0.248
 	uvs.append(Vector2(base_u, base_v))
-	uvs.append(Vector2(base_u, base_v + step))
-	uvs.append(Vector2(base_u + step, base_v + step))
-	uvs.append(Vector2(base_u + step, base_v))
+	uvs.append(Vector2(base_u, base_v + step_v))
+	uvs.append(Vector2(base_u + step_u, base_v + step_v))
+	uvs.append(Vector2(base_u + step_u, base_v))
 	indices.append_array(PackedInt32Array([start, start + 1, start + 2, start, start + 2, start + 3]))
 
 
@@ -595,9 +628,13 @@ func _create_materials() -> void:
 	atlas_texture = _make_atlas()
 	solid_material = StandardMaterial3D.new()
 	solid_material.albedo_texture = atlas_texture
+	solid_material.albedo_color = Color.WHITE
+	solid_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	solid_material.roughness = 1.0
-	solid_material.cull_mode = BaseMaterial3D.CULL_BACK
+	# Voxel faces should remain visible from either side to prevent holes on
+	# compatibility/mobile drivers and when looking at chunk seams.
+	solid_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var water_shader := Shader.new()
 	water_shader.code = """
@@ -622,7 +659,7 @@ void fragment() {
 
 func _make_atlas() -> Texture2D:
 	const TILE_SIZE := 16
-	var image := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var image := Image.create(128, 64, false, Image.FORMAT_RGBA8)
 	var palettes := [
 		[Color8(79, 157, 60), Color8(99, 180, 72), Color8(63, 137, 51)],
 		[Color8(118, 83, 50), Color8(137, 96, 58), Color8(99, 68, 43)],
@@ -639,12 +676,17 @@ func _make_atlas() -> Texture2D:
 		[Color8(225, 235, 244), Color8(247, 250, 255), Color8(193, 211, 228)],
 		[Color8(55, 57, 63), Color8(77, 78, 84), Color8(39, 40, 45)],
 		[Color8(92, 151, 69), Color8(119, 171, 84), Color8(73, 127, 58)],
-		[Color8(96, 84, 70), Color8(122, 103, 81), Color8(69, 63, 55)]
+		[Color8(96, 84, 70), Color8(122, 103, 81), Color8(69, 63, 55)],
+		[Color8(147, 151, 156), Color8(176, 181, 186), Color8(113, 119, 126)],
+		[Color8(145, 66, 51), Color8(177, 86, 66), Color8(111, 48, 40)],
+		[Color8(230, 169, 68), Color8(255, 209, 100), Color8(187, 112, 42)],
+		[Color8(151, 103, 61), Color8(181, 129, 78), Color8(111, 72, 43)],
+		[Color8(45, 39, 63), Color8(67, 56, 91), Color8(29, 26, 43)]
 	]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = world_seed
-	for tile in range(16):
-		var origin := Vector2i((tile % 4) * TILE_SIZE, (tile / 4) * TILE_SIZE)
+	for tile in range(palettes.size()):
+		var origin := Vector2i((tile % 8) * TILE_SIZE, int(tile / 8) * TILE_SIZE)
 		for y in range(TILE_SIZE):
 			for x in range(TILE_SIZE):
 				var base: Color = palettes[tile][rng.randi_range(0, 2)]
