@@ -714,6 +714,17 @@ func _open_settings() -> void:
 		player.look_sensitivity = value
 		_save_settings()
 	)
+
+	_add_slider(column, "3D render scale (lower = faster)", 0.55, 1.0, float(settings.render_scale), 0.05, func(value: float):
+		settings.render_scale = value
+		get_viewport().scaling_3d_scale = value
+		_save_settings()
+	)
+	_add_slider(column, "Shadow distance", 25.0, 120.0, float(settings.shadow_distance), 5.0, func(value: float):
+		settings.shadow_distance = value
+		sun.directional_shadow_max_distance = value
+		_save_settings()
+	)
 	_add_slider(column, "Gravity / fall physics", 12, 32, float(settings.gravity), 1, func(value: float):
 		settings.gravity = value
 		player.gravity_strength = value
@@ -755,6 +766,41 @@ func _open_settings() -> void:
 		_save_settings()
 	)
 	column.add_child(vsync)
+	var glow := CheckButton.new()
+	glow.text = "Bloom / glowing highlights"
+	glow.button_pressed = bool(settings.glow)
+	glow.toggled.connect(func(value: bool):
+		settings.glow = value
+		environment_resource.glow_enabled = value
+		_save_settings()
+	)
+	column.add_child(glow)
+	var clouds := CheckButton.new()
+	clouds.text = "Sky clouds and night stars"
+	clouds.button_pressed = bool(settings.clouds)
+	clouds.toggled.connect(func(value: bool):
+		settings.clouds = value
+		if sky_shader_material != null:
+			sky_shader_material.set_shader_parameter("cloud_strength", 0.65 if value else 0.0)
+		_save_settings()
+	)
+	column.add_child(clouds)
+	if not OS.has_feature("android") and not OS.has_feature("ios"):
+		var resolution_label := Label.new()
+		resolution_label.text = "Window resolution"
+		column.add_child(resolution_label)
+		var resolution := OptionButton.new()
+		var resolutions := [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]
+		for size in resolutions:
+			resolution.add_item("%d × %d" % [size.x, size.y])
+		resolution.select(clampi(int(settings.resolution), 0, resolutions.size() - 1))
+		resolution.item_selected.connect(func(index: int):
+			settings.resolution = index
+			DisplayServer.window_set_size(resolutions[index])
+			DisplayServer.window_set_position((DisplayServer.screen_get_size() - resolutions[index]) / 2)
+			_save_settings()
+		)
+		column.add_child(resolution)
 	column.add_child(_new_button("CUSTOMIZE CONTROLS", _open_controls))
 	column.add_child(_new_button("BACK", func(): _close_modal()))
 
@@ -793,18 +839,30 @@ func _set_graphics_preset(index: int) -> void:
 			settings.render_distance = 2
 			settings.shadows = false
 			settings.vsync = false
+			settings.render_scale = 0.65
+			settings.glow = false
+			settings.shadow_distance = 35.0
 		1:
 			settings.render_distance = 3
 			settings.shadows = true
 			settings.vsync = true
+			settings.render_scale = 0.80
+			settings.glow = false
+			settings.shadow_distance = 55.0
 		2:
 			settings.render_distance = 4
 			settings.shadows = true
 			settings.vsync = true
+			settings.render_scale = 0.95
+			settings.glow = true
+			settings.shadow_distance = 75.0
 		3:
 			settings.render_distance = 6
 			settings.shadows = true
 			settings.vsync = true
+			settings.render_scale = 1.0
+			settings.glow = true
+			settings.shadow_distance = 120.0
 	_apply_settings()
 	_save_settings()
 
@@ -1049,17 +1107,28 @@ func _save_settings() -> void:
 func _apply_settings() -> void:
 	if world != null:
 		world.render_distance = int(settings.render_distance)
-		world.solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST if settings.pixel_textures else BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		if world.solid_material != null:
+			world.solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST if settings.pixel_textures else BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	if player != null:
 		player.set_fov(float(settings.fov))
 		player.look_sensitivity = float(settings.sensitivity)
 		player.gravity_strength = float(settings.gravity)
 	if sun != null:
 		sun.shadow_enabled = bool(settings.shadows)
+		sun.directional_shadow_max_distance = float(settings.shadow_distance)
+	if environment_resource != null:
+		environment_resource.glow_enabled = bool(settings.glow)
+	if sky_shader_material != null:
+		sky_shader_material.set_shader_parameter("cloud_strength", 0.65 if bool(settings.clouds) else 0.0)
+	if get_viewport() != null:
+		get_viewport().scaling_3d_scale = clampf(float(settings.render_scale), 0.55, 1.0)
+		get_viewport().msaa_3d = Viewport.MSAA_2X if int(settings.preset) >= 2 else Viewport.MSAA_DISABLED
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if settings.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
-	if get_viewport() != null:
-		get_viewport().msaa_3d = Viewport.MSAA_2X if int(settings.preset) >= 2 else Viewport.MSAA_DISABLED
+	if not OS.has_feature("android") and not OS.has_feature("ios"):
+		var sizes := [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]
+		var chosen: Vector2i = sizes[clampi(int(settings.resolution), 0, sizes.size() - 1)]
+		DisplayServer.window_set_size(chosen)
 
 
 func _update_day_night() -> void:
