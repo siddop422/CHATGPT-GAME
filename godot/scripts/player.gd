@@ -131,7 +131,7 @@ func mine_target() -> void:
 	elif block == VoxelWorld.COAL_ORE:
 		drop = VoxelWorld.COAL
 	elif block == VoxelWorld.IRON_ORE:
-		drop = VoxelWorld.IRON_INGOT
+		drop = VoxelWorld.IRON_ORE
 	game.add_item(drop, 1)
 	world.set_block(position, VoxelWorld.AIR)
 
