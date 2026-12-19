@@ -681,6 +681,14 @@ func _open_multiplayer() -> void:
 	column.add_child(_new_button("BACK", func(): _close_modal()))
 
 
+func _local_lan_addresses() -> String:
+	var addresses: Array[String] = []
+	for address in IP.get_local_addresses():
+		if ":" not in address and not address.begins_with("127.") and not address.begins_with("169.254."):
+			addresses.append(address)
+	return ", ".join(addresses) if not addresses.is_empty() else "check ipconfig for this PC's LAN IPv4"
+
+
 func _host_multiplayer() -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var result := peer.create_server(MULTIPLAYER_PORT, MULTIPLAYER_MAX_CLIENTS)
@@ -690,7 +698,7 @@ func _host_multiplayer() -> void:
 			network_feedback_label.text = _network_status
 		return
 	multiplayer.multiplayer_peer = peer
-	_network_status = "Hosting LAN world on UDP %d" % MULTIPLAYER_PORT
+	_network_status = "Hosting UDP %d. Share: %s" % [MULTIPLAYER_PORT, _local_lan_addresses()]
 	_close_modal()
 	_start_game()
 
@@ -844,7 +852,6 @@ func _rpc_world_snapshot_batch(rows: Array) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_world_snapshot_done() -> void:
-	world.prepare_initial_chunks(player.global_position, 1)
 	_update_day_night()
 
 
@@ -1006,6 +1013,7 @@ func _rpc_request_mob_damage(network_id: int, amount: float) -> void:
 	for mob in mobs:
 		if is_instance_valid(mob) and mob.network_id == network_id:
 			if remote_player_positions[sender].distance_to(mob.global_position) <= 6.0:
+				mob.last_attacker_peer_id = sender
 				mob.take_damage(clampf(amount, 1.0, 10.0))
 			return
 
@@ -1631,13 +1639,25 @@ func _spawn_nearby_mob() -> void:
 	mob.tree_exited.connect(func(): mobs.erase(mob))
 
 
-func mob_died(mob: Node, kind: int) -> void:
+func mob_died(mob: Node, kind: int, attacker_peer_id: int = 1) -> void:
+	var reward_item := VoxelWorld.COAL
+	var reward_amount := 1
 	if kind == VoxelMob.MobKind.SHEEP:
-		add_item(VoxelWorld.WOOL, 1)
+		reward_item = VoxelWorld.WOOL
+		reward_amount = 1
 	elif kind == VoxelMob.MobKind.PIG:
-		add_item(VoxelWorld.RAW_MEAT, 2)
-	else:
-		add_item(VoxelWorld.COAL, 1)
+		reward_item = VoxelWorld.RAW_MEAT
+		reward_amount = 2
+	if attacker_peer_id == 1:
+		add_item(reward_item, reward_amount)
+	elif _network_session_active() and multiplayer.is_server() and multiplayer.get_peers().has(attacker_peer_id):
+		rpc_id(attacker_peer_id, "_rpc_grant_item", reward_item, reward_amount)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_grant_item(item: int, amount: int) -> void:
+	if item >= 0 and item <= VoxelWorld.MAX_ITEM_ID and amount > 0:
+		add_item(item, amount)
 
 
 func player_died() -> void:
