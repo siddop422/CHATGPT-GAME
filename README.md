@@ -1,33 +1,55 @@
 # BLOCKBOUND: INFINITE WORLDS
 
-A first-person voxel sandbox built in Unity 2022.3.62f1. The world is generated from coordinates and streamed in chunks as you explore. Pixel-style textures are generated locally at runtime, and the game needs no online services or downloaded runtime assets.
+**An offline first-person voxel survival sandbox built with Godot 4.8.**
 
-## Gameplay
-- Effectively endless chunk-streamed terrain with rolling hills, ridges, beaches and ocean shelves.
-- Procedural forests, caves and layered stone.
-- Pixel-style grass, dirt, stone, sand, logs, leaves, planks and crafting-table textures.
-- Animated water surfaces.
-- First-person movement, jumping, mining, block placement and an eight-slot hotbar.
-- Craft planks, sticks, crafting tables and wooden pickaxes.
-- Windows keyboard/mouse controls and Android landscape touch controls.
-- Offline runtime.
+The active project is in `godot/`. Open that folder with Godot 4.8 stable.
+
+## Included gameplay and systems
+
+- Coordinate-seeded, effectively infinite procedural world streamed in chunks as you explore.
+- Rolling hills, mountain ridges, beaches, ocean, climate zones, forests, caves and coal/iron ore veins.
+- Original locally generated pixel-art block atlas. It is Minecraft-inspired, but does not copy or redistribute Minecraft's texture files.
+- Procedural trees with trunks and leaf canopies.
+- First-person gravity, collision, jumping, fall damage, mining and block placement.
+- Passive sheep and pigs, hostile zombies and cave crawlers with simple roam/chase/attack AI.
+- Nine-slot hotbar, inventory and crafting recipes for planks, sticks, a wooden pickaxe, crafting table and furnace.
+- Day/night cycle, dynamic sun lighting, shadows, fog and translucent animated water.
+- Graphics presets, render distance, FOV, mouse sensitivity, texture filtering, VSync, fullscreen and gravity settings.
+- Custom key binding screen and Android touch movement/look/mine/place/jump/craft/attack controls.
+- Autosave for block edits, player position, health, inventory, time, settings and custom bindings.
+- Offline runtime. No external runtime assets or network services.
 
 ## Controls
-Windows: WASD move, mouse look, Space jump, left click mine, right click place, mouse wheel or 1–8 select, E/Tab craft, Escape release cursor.
-Android: drag the left side to move and the right side to look; use the Mine, Place, Jump and Craft buttons.
 
-## Open in Unity
-Install Unity 2022.3.62f1 with Windows Build Support and Android Build Support. Open this repository in Unity Hub. The editor bootstrap creates the playable scene and registers it in Build Settings on first load. Press Play.
+| Action | Default |
+|---|---|
+| Move | WASD |
+| Look | Mouse |
+| Jump | Space |
+| Sprint | Shift |
+| Mine / break block | Left mouse |
+| Place block | Right mouse |
+| Attack mob | F |
+| Crafting | E |
+| Hotbar | 1–9 |
+| Pause | Esc |
+
+Controls can be remapped in Settings. On Android, drag the right side to look and use the on-screen movement/action buttons.
 
 ## Build the EXE and APK
-The Actions workflow named "Build BLOCKBOUND (Windows + Android)" makes a Windows player and an Android APK, uploads both as artifacts, and can publish a combined release ZIP.
 
-GameCI requires a Unity license secret:
-1. Follow https://game.ci/docs/github/activation/ to activate a Unity Personal license and locate the generated .ulf file.
-2. In GitHub, open Settings -> Secrets and variables -> Actions.
-3. Add three repository secrets: UNITY_LICENSE (the complete .ulf file contents), UNITY_EMAIL (the Unity account email), and UNITY_PASSWORD (the Unity account password).
-4. Open Actions, select "Build BLOCKBOUND (Windows + Android)", and click "Run workflow".
+GitHub Actions automatically builds a Windows x86-64 executable and a directly installable ARM64 Android APK on every main-branch push that changes `godot/` or the build workflow.
 
-The Windows download includes the EXE and its required data folder; keep them together. The Android download is an APK. Persistent world saving and multiplayer are not implemented in this first version.
+1. Open [GitHub Actions](https://github.com/siddop422/CHATGPT-GAME/actions/workflows/build.yml).
+2. Watch the **Build BLOCKBOUND (Godot Windows + Android)** workflow.
+3. After a successful build, open the generated [GitHub Releases](https://github.com/siddop422/CHATGPT-GAME/releases) and download `BLOCKBOUND.exe`, `BLOCKBOUND.apk`, or the combined ZIP.
 
-Android application ID: com.siddop422.blockbound (ARM64, minimum API 23).
+The APK is debug-signed for direct testing/installation. Google Play publication requires a private release keystore. The Windows EXE embeds the game data.
+
+## Version and renderer
+
+Godot 4.8 stable, released 10 December 2026. GL Compatibility is used for broad Windows/Android hardware support. Android export uses JDK 17 and Android SDK API 36.
+
+## Scope
+
+This is an original voxel sandbox, not a Minecraft clone using Mojang files. World size has no fixed map boundary: chunks are generated around the player. Water uses an animated vertex-wave material over generated water blocks. The game includes physics-based movement/collision and basic mob AI. Multiplayer and Minecraft-compatible save formats are not included.
