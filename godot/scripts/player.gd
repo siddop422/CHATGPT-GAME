@@ -50,7 +50,7 @@ func setup(game_node: Node, voxel_world: VoxelWorld) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if game == null or not game.playing:
+	if game == null or not game.playing or game.ui_modal_open:
 		return
 	var input_vector := Vector2(
 		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
