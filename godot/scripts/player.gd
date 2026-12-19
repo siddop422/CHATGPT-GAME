@@ -8,7 +8,7 @@ class_name VoxelPlayer
 @export var look_sensitivity := 0.0021
 @export var reach_distance := 5.5
 
-var game: Node
+var game
 var world: VoxelWorld
 var camera: Camera3D
 var health := 100.0
