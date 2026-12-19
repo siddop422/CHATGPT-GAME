@@ -323,9 +323,26 @@ float hash3(vec3 p) {
 	return fract((p.x + p.y) * p.z);
 }
 
+vec3 make_sky_color(vec3 direction) {
+	float elevation = smoothstep(-0.14, 0.80, direction.y);
+	vec3 day_sky = mix(horizon, zenith, pow(elevation, 0.82));
+	vec3 night_sky = mix(night_horizon, night_zenith, elevation);
+	vec3 color = mix(night_sky, day_sky, day_factor);
+	float sun_dot = max(dot(direction, normalize(sun_direction)), 0.0);
+	float sun_disk = pow(sun_dot, 650.0);
+	float sun_halo = pow(sun_dot, 30.0);
+	color += sun_color * (sun_disk * 3.0 + sun_halo * 0.18) * day_factor;
+	float stars = step(0.9986, hash3(floor(direction * 520.0)));
+	stars *= smoothstep(-0.04, 0.28, direction.y);
+	color += vec3(0.64, 0.76, 1.0) * stars * (1.0 - day_factor);
+	return color;
+}
+
 void sky() {
 	vec3 direction = normalize(EYEDIR);
-	if (AT_HALF_RES_PASS) {
+	if (AT_CUBEMAP_PASS) {
+		COLOR = make_sky_color(direction);
+	} else if (AT_HALF_RES_PASS) {
 		vec2 cloud_uv = direction.xz / max(direction.y + 0.18, 0.18);
 		float cloud_noise = fbm(cloud_uv * 1.55 + vec2(cloud_phase, cloud_phase * 0.23));
 		float cloud_mask = smoothstep(cloud_coverage, cloud_coverage + 0.18, cloud_noise);
@@ -333,19 +350,8 @@ void sky() {
 		COLOR = vec3(0.96, 0.98, 1.0);
 		ALPHA = clamp(cloud_mask * cloud_strength, 0.0, 0.72);
 	} else {
-		float elevation = smoothstep(-0.14, 0.80, direction.y);
-		vec3 day_sky = mix(horizon, zenith, pow(elevation, 0.82));
-		vec3 night_sky = mix(night_horizon, night_zenith, elevation);
-		vec3 color = mix(night_sky, day_sky, day_factor);
-		float sun_dot = max(dot(direction, normalize(sun_direction)), 0.0);
-		float sun_disk = pow(sun_dot, 650.0);
-		float sun_halo = pow(sun_dot, 30.0);
-		color += sun_color * (sun_disk * 3.0 + sun_halo * 0.18) * day_factor;
-		float stars = step(0.9986, hash3(floor(direction * 520.0)));
-		stars *= smoothstep(-0.04, 0.28, direction.y);
-		color += vec3(0.64, 0.76, 1.0) * stars * (1.0 - day_factor);
-		color = mix(color, vec3(0.94, 0.96, 1.0), HALF_RES_COLOR.a * 0.65);
-		COLOR = color;
+		vec3 color = make_sky_color(direction);
+		COLOR = color + HALF_RES_COLOR.rgb * HALF_RES_COLOR.a * cloud_strength;
 	}
 }
 """
@@ -682,9 +688,9 @@ func _open_multiplayer() -> void:
 
 
 func _local_lan_addresses() -> String:
-	var addresses: Array[String] = []
+	var addresses := PackedStringArray()
 	for address in IP.get_local_addresses():
-		if ":" not in address and not address.begins_with("127.") and not address.begins_with("169.254."):
+		if not address.contains(":") and not address.begins_with("127.") and not address.begins_with("169.254."):
 			addresses.append(address)
 	return ", ".join(addresses) if not addresses.is_empty() else "check ipconfig for this PC's LAN IPv4"
 
