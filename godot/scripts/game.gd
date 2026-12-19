@@ -464,7 +464,7 @@ func _build_hud() -> void:
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(72, 70)
 		button.add_theme_font_size_override("font_size", 12)
-		button.pressed.connect(_select_slot.bind(slot))
+		button.pressed.connect(_select_hotbar_offset.bind(slot))
 		hotbar_box.add_child(button)
 		hotbar_buttons.append(button)
 	_update_hotbar()
@@ -929,8 +929,18 @@ func _open_crafting() -> void:
 		["4 Wooden Planks", "1 Log", "planks"],
 		["4 Sticks", "2 Planks", "sticks"],
 		["Wooden Pickaxe", "3 Planks + 2 Sticks", "pickaxe"],
+		["Stone Pickaxe", "3 Stone + 2 Sticks", "stone_pickaxe"],
+		["Iron Pickaxe", "3 Iron Ingots + 2 Sticks", "iron_pickaxe"],
+		["Wooden Sword", "2 Planks + 1 Stick", "wood_sword"],
+		["Stone Sword", "2 Stone + 1 Stick", "stone_sword"],
+		["Iron Sword", "2 Iron Ingots + 1 Stick", "iron_sword"],
 		["Crafting Table", "4 Planks", "table"],
 		["Furnace", "8 Stone + 4 Planks", "furnace"],
+		["Polished Stone x4", "4 Stone", "polished"],
+		["Brick Blocks x4", "4 Stone + 1 Coal", "bricks"],
+		["Lantern", "1 Iron Ingot + 1 Coal + 1 Stick", "lantern"],
+		["Storage Chest", "8 Planks", "chest"],
+		["Obsidian", "8 Stone + 4 Iron Ingots", "obsidian"],
 		["Smelt Iron Ingot", "1 Iron Ore + 1 Coal (requires furnace)", "smelt"]
 	]
 	for recipe in recipes:
@@ -954,6 +964,31 @@ func _craft_recipe(recipe: String) -> void:
 				add_item(VoxelWorld.PLANKS, -3)
 				add_item(VoxelWorld.STICK, -2)
 				add_item(VoxelWorld.WOOD_PICKAXE, 1)
+		"stone_pickaxe":
+			if get_item_count(VoxelWorld.STONE) >= 3 and get_item_count(VoxelWorld.STICK) >= 2:
+				add_item(VoxelWorld.STONE, -3)
+				add_item(VoxelWorld.STICK, -2)
+				add_item(VoxelWorld.STONE_PICKAXE, 1)
+		"iron_pickaxe":
+			if get_item_count(VoxelWorld.IRON_INGOT) >= 3 and get_item_count(VoxelWorld.STICK) >= 2:
+				add_item(VoxelWorld.IRON_INGOT, -3)
+				add_item(VoxelWorld.STICK, -2)
+				add_item(VoxelWorld.IRON_PICKAXE, 1)
+		"wood_sword":
+			if get_item_count(VoxelWorld.PLANKS) >= 2 and get_item_count(VoxelWorld.STICK) >= 1:
+				add_item(VoxelWorld.PLANKS, -2)
+				add_item(VoxelWorld.STICK, -1)
+				add_item(VoxelWorld.WOODEN_SWORD, 1)
+		"stone_sword":
+			if get_item_count(VoxelWorld.STONE) >= 2 and get_item_count(VoxelWorld.STICK) >= 1:
+				add_item(VoxelWorld.STONE, -2)
+				add_item(VoxelWorld.STICK, -1)
+				add_item(VoxelWorld.STONE_SWORD, 1)
+		"iron_sword":
+			if get_item_count(VoxelWorld.IRON_INGOT) >= 2 and get_item_count(VoxelWorld.STICK) >= 1:
+				add_item(VoxelWorld.IRON_INGOT, -2)
+				add_item(VoxelWorld.STICK, -1)
+				add_item(VoxelWorld.IRON_SWORD, 1)
 		"table":
 			if get_item_count(VoxelWorld.PLANKS) >= 4:
 				add_item(VoxelWorld.PLANKS, -4)
@@ -963,6 +998,30 @@ func _craft_recipe(recipe: String) -> void:
 				add_item(VoxelWorld.STONE, -8)
 				add_item(VoxelWorld.PLANKS, -4)
 				add_item(VoxelWorld.FURNACE, 1)
+		"polished":
+			if get_item_count(VoxelWorld.STONE) >= 4:
+				add_item(VoxelWorld.STONE, -4)
+				add_item(VoxelWorld.POLISHED_STONE, 4)
+		"bricks":
+			if get_item_count(VoxelWorld.STONE) >= 4 and get_item_count(VoxelWorld.COAL) >= 1:
+				add_item(VoxelWorld.STONE, -4)
+				add_item(VoxelWorld.COAL, -1)
+				add_item(VoxelWorld.BRICKS, 4)
+		"lantern":
+			if get_item_count(VoxelWorld.IRON_INGOT) >= 1 and get_item_count(VoxelWorld.COAL) >= 1 and get_item_count(VoxelWorld.STICK) >= 1:
+				add_item(VoxelWorld.IRON_INGOT, -1)
+				add_item(VoxelWorld.COAL, -1)
+				add_item(VoxelWorld.STICK, -1)
+				add_item(VoxelWorld.LANTERN, 1)
+		"chest":
+			if get_item_count(VoxelWorld.PLANKS) >= 8:
+				add_item(VoxelWorld.PLANKS, -8)
+				add_item(VoxelWorld.CHEST, 1)
+		"obsidian":
+			if get_item_count(VoxelWorld.STONE) >= 8 and get_item_count(VoxelWorld.IRON_INGOT) >= 4:
+				add_item(VoxelWorld.STONE, -8)
+				add_item(VoxelWorld.IRON_INGOT, -4)
+				add_item(VoxelWorld.OBSIDIAN, 1)
 		"smelt":
 			if get_item_count(VoxelWorld.FURNACE) >= 1 and get_item_count(VoxelWorld.IRON_ORE) >= 1 and get_item_count(VoxelWorld.COAL) >= 1:
 				add_item(VoxelWorld.IRON_ORE, -1)
@@ -974,7 +1033,7 @@ func _craft_recipe(recipe: String) -> void:
 
 func _inventory_summary() -> String:
 	var parts: Array[String] = []
-	for id in [VoxelWorld.LOG, VoxelWorld.PLANKS, VoxelWorld.STICK, VoxelWorld.STONE, VoxelWorld.COAL, VoxelWorld.IRON_INGOT, VoxelWorld.FURNACE]:
+	for id in [VoxelWorld.LOG, VoxelWorld.PLANKS, VoxelWorld.STICK, VoxelWorld.STONE, VoxelWorld.COAL, VoxelWorld.IRON_INGOT, VoxelWorld.FURNACE, VoxelWorld.BRICKS, VoxelWorld.LANTERN, VoxelWorld.CHEST]:
 		parts.append("%s: %d" % [_item_name(id), get_item_count(id)])
 	return "     ".join(parts)
 
@@ -992,17 +1051,22 @@ func _close_modal() -> void:
 
 
 func _select_slot(slot: int) -> void:
-	selected_slot = clampi(slot, 0, 8)
+	selected_slot = posmod(slot, hotbar_items.size())
 	_update_hotbar()
+
+
+func _select_hotbar_offset(visible_slot: int) -> void:
+	_select_slot(selected_slot + visible_slot - 4)
 
 
 func _update_hotbar() -> void:
 	for index in range(hotbar_buttons.size()):
-		var item: int = hotbar_items[index]
+		var item_index := posmod(selected_slot + index - 4, hotbar_items.size())
+		var item: int = hotbar_items[item_index]
 		var count := get_item_count(item)
-		hotbar_buttons[index].text = "%d\n%s\n%d" % [index + 1, _item_name(item), count]
-		hotbar_buttons[index].modulate = Color(0.70, 1.0, 0.68) if index == selected_slot else Color.WHITE
-
+		var marker := "▶" if index == 4 else str(index + 1)
+		hotbar_buttons[index].text = "%s\\n%s\\n%d" % [marker, _item_name(item), count]
+		hotbar_buttons[index].modulate = Color(0.70, 1.0, 0.68) if index == 4 else Color.WHITE
 
 func _update_hud() -> void:
 	if status_label == null:
@@ -1019,6 +1083,20 @@ func _unhandled_key_input(_event: InputEvent) -> void:
 	for slot in range(9):
 		if Input.is_action_just_pressed("slot_%d" % (slot + 1)):
 			_select_slot(slot)
+	if Input.is_action_just_pressed("slot_next"):
+		_select_slot(selected_slot + 1)
+	if Input.is_action_just_pressed("slot_prev"):
+		_select_slot(selected_slot - 1)
+
+
+func get_weapon_damage() -> float:
+	match get_selected_item():
+		VoxelWorld.WOODEN_SWORD: return 5.0
+		VoxelWorld.STONE_SWORD: return 7.0
+		VoxelWorld.IRON_SWORD: return 10.0
+		VoxelWorld.IRON_PICKAXE: return 4.0
+		VoxelWorld.STONE_PICKAXE: return 3.0
+		_: return 1.5
 
 
 func get_selected_item() -> int:
@@ -1038,7 +1116,8 @@ func is_placeable(item: int) -> bool:
 	return item in [
 		VoxelWorld.GRASS, VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND,
 		VoxelWorld.LOG, VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
-		VoxelWorld.SNOW, VoxelWorld.FURNACE
+		VoxelWorld.SNOW, VoxelWorld.FURNACE, VoxelWorld.POLISHED_STONE,
+		VoxelWorld.BRICKS, VoxelWorld.LANTERN, VoxelWorld.CHEST, VoxelWorld.OBSIDIAN
 	]
 
 
@@ -1062,12 +1141,24 @@ func _item_name(item: int) -> String:
 		VoxelWorld.IRON_INGOT: return "Iron"
 		VoxelWorld.RAW_MEAT: return "Meat"
 		VoxelWorld.WOOL: return "Wool"
+		VoxelWorld.POLISHED_STONE: return "Polished Stone"
+		VoxelWorld.BRICKS: return "Bricks"
+		VoxelWorld.LANTERN: return "Lantern"
+		VoxelWorld.CHEST: return "Chest"
+		VoxelWorld.OBSIDIAN: return "Obsidian"
+		VoxelWorld.STONE_PICKAXE: return "Stone Pick"
+		VoxelWorld.IRON_PICKAXE: return "Iron Pick"
+		VoxelWorld.WOODEN_SWORD: return "Wood Sword"
+		VoxelWorld.STONE_SWORD: return "Stone Sword"
+		VoxelWorld.IRON_SWORD: return "Iron Sword"
 		_: return "Empty"
+
+
 
 
 func _save_inventory() -> void:
 	var values: Array[int] = []
-	for id in range(VoxelWorld.FURNACE + 1):
+	for id in range(VoxelWorld.MAX_ITEM_ID + 1):
 		values.append(get_item_count(id))
 	settings_config.set_value("player", "inventory", values)
 	settings_config.save(SAVE_PATH)
