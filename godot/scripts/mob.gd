@@ -98,9 +98,22 @@ func _physics_process(delta: float) -> void:
 		return
 	_wander_timer -= delta
 	_attack_timer -= delta
-	var to_player := target.global_position - global_position
+	var target_position := target.global_position
+	var target_peer_id := 1
+	if game._network_session_active() and game.multiplayer.is_server():
+		var nearest := global_position.distance_squared_to(target_position)
+		for peer_id in game.remote_player_positions.keys():
+			var candidate: Vector3 = game.remote_player_positions[peer_id]
+			var distance := global_position.distance_squared_to(candidate)
+			if distance < nearest:
+				nearest = distance
+				target_position = candidate
+			target_peer_id = int(peer_id)
+
+	var to_player := target_position - global_position
 	to_player.y = 0
-	var pursuing := (kind == MobKind.ZOMBIE or kind == MobKind.CAVE_CRAWLER) and to_player.length() < 18.0
+	var hostile := kind == MobKind.ZOMBIE or kind == MobKind.CAVE_CRAWLER
+	var pursuing := hostile and to_player.length() < 18.0
 	var direction := Vector3.ZERO
 	if pursuing:
 		direction = to_player.normalized()
@@ -111,10 +124,13 @@ func _physics_process(delta: float) -> void:
 			_wander_timer = randf_range(2.0, 5.0)
 		direction = _wander_direction
 
-	if kind == MobKind.ZOMBIE or kind == MobKind.CAVE_CRAWLER:
-		if to_player.length() < 1.5 and _attack_timer <= 0.0:
-			target.take_damage(7.0 if kind == MobKind.ZOMBIE else 5.0)
-			_attack_timer = 1.4
+	if hostile and to_player.length() < 1.5 and _attack_timer <= 0.0:
+		var damage := 7.0 if kind == MobKind.ZOMBIE else 5.0
+		if target_peer_id == 1:
+			target.take_damage(damage)
+		elif game._network_session_active() and game.multiplayer.is_server():
+			game.damage_remote_player(target_peer_id, damage)
+		_attack_timer = 1.4
 	if direction.length() > 0.05:
 		rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), delta * 5.0)
 	var desired := direction * speed
