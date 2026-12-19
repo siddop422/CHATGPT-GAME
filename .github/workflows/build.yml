@@ -38,16 +38,6 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
 
-      - name: Download UPX 5.3.1
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/upx"
-          curl -fsSL --retry 3 "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-amd64_linux.tar.xz" -o "$HOME/upx/upx.tar.xz"
-          tar -xJf "$HOME/upx/upx.tar.xz" -C "$HOME/upx" --strip-components=1
-          chmod +x "$HOME/upx/upx"
-          echo "$HOME/upx" >> "$GITHUB_PATH"
-
       - name: Download Godot 4.8 stable
         shell: bash
         run: |
@@ -102,23 +92,6 @@ jobs:
           mkdir -p godot/build
           "$GODOT_BIN" --headless --path godot --export-release "Windows Desktop" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.exe"
 
-      - name: Compress Windows EXE with UPX
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd godot/build
-          cp BLOCKBOUND.exe BLOCKBOUND-unpacked.exe
-          if upx --best --lzma --no-backup BLOCKBOUND.exe && upx -t BLOCKBOUND.exe; then
-            echo "UPX compression successful"
-            upx -l BLOCKBOUND.exe
-          else
-            echo "UPX could not safely pack this executable; restoring the original."
-            mv -f BLOCKBOUND-unpacked.exe BLOCKBOUND.exe
-          fi
-          rm -f BLOCKBOUND-unpacked.exe
-          test -s BLOCKBOUND.exe
-          stat -c "Compressed Windows EXE: %s bytes" BLOCKBOUND.exe
-
       - name: Export Android APK (release template)
         shell: bash
         run: |
@@ -128,6 +101,14 @@ jobs:
           test -s godot/build/BLOCKBOUND.apk
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose godot/build/BLOCKBOUND.apk
           stat -c "Optimized Android APK: %s bytes" godot/build/BLOCKBOUND.apk
+
+      - name: Install 7-Zip for high-compression downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y 7zip
+          7z | head -n 2
 
       - name: Package downloads
         shell: bash
@@ -139,7 +120,13 @@ jobs:
           zip -9 -q BLOCKBOUND-Windows.zip BLOCKBOUND.exe
           zip -9 -q BLOCKBOUND-Android-APK.zip BLOCKBOUND.apk
           zip -9 -q BLOCKBOUND-All-Platforms.zip BLOCKBOUND.exe BLOCKBOUND.apk
-          sha256sum BLOCKBOUND.exe BLOCKBOUND.apk BLOCKBOUND-All-Platforms.zip > SHA256SUMS.txt
+          7z a -t7z -mx=9 -m0=lzma2 -md=64m -mfb=273 -ms=on BLOCKBOUND-Windows.7z BLOCKBOUND.exe
+          7z a -t7z -mx=9 -m0=lzma2 -md=64m -mfb=273 -ms=on BLOCKBOUND-Android.7z BLOCKBOUND.apk
+          7z a -t7z -mx=9 -m0=lzma2 -md=64m -mfb=273 -ms=on BLOCKBOUND-All-Platforms.7z BLOCKBOUND.exe BLOCKBOUND.apk
+          7z t BLOCKBOUND-Windows.7z
+          7z t BLOCKBOUND-Android.7z
+          7z t BLOCKBOUND-All-Platforms.7z
+          sha256sum BLOCKBOUND.exe BLOCKBOUND.apk BLOCKBOUND-All-Platforms.zip BLOCKBOUND-Windows.7z BLOCKBOUND-Android.7z BLOCKBOUND-All-Platforms.7z > SHA256SUMS.txt
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -149,6 +136,9 @@ jobs:
             godot/build/BLOCKBOUND.exe
             godot/build/BLOCKBOUND.apk
             godot/build/BLOCKBOUND-All-Platforms.zip
+            godot/build/BLOCKBOUND-Windows.7z
+            godot/build/BLOCKBOUND-Android.7z
+            godot/build/BLOCKBOUND-All-Platforms.7z
             godot/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -164,4 +154,7 @@ jobs:
             godot/build/BLOCKBOUND.exe
             godot/build/BLOCKBOUND.apk
             godot/build/BLOCKBOUND-All-Platforms.zip
+            godot/build/BLOCKBOUND-Windows.7z
+            godot/build/BLOCKBOUND-Android.7z
+            godot/build/BLOCKBOUND-All-Platforms.7z
             godot/build/SHA256SUMS.txt
