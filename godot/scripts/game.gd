@@ -151,7 +151,7 @@ func _setup_input_map() -> void:
 			InputMap.add_action(action)
 
 
-func _add_key_action(action: String, key: Key) -> void:
+func _add_key_action(action: String, key: int) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
 	var event := InputEventKey.new()
@@ -160,7 +160,7 @@ func _add_key_action(action: String, key: Key) -> void:
 		InputMap.action_add_event(action, event)
 
 
-func _add_mouse_action(action: String, button: MouseButton) -> void:
+func _add_mouse_action(action: String, button: int) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
 	var event := InputEventMouseButton.new()
@@ -364,7 +364,7 @@ func _build_touch_controls() -> void:
 	touch_root.add_child(right_anchor)
 	_make_touch_press(right_anchor, "MINE", func(): player.mine_target(), Vector2(0, 0))
 	_make_touch_press(right_anchor, "PLACE", func(): player.place_target(), Vector2(94, 0))
-	_make_touch_press(right_anchor, "JUMP", func(): Input.action_press("jump"), Vector2(0, 66), func(): Input.action_release("jump"))
+	_make_touch_hold(right_anchor, "JUMP", "jump", Vector2(0, 66))
 	_make_touch_press(right_anchor, "CRAFT", _open_crafting, Vector2(94, 66))
 	_make_touch_press(right_anchor, "HIT", func(): player.attack_target(), Vector2(47, 132))
 
@@ -393,8 +393,6 @@ func _make_touch_press(
 	button.custom_minimum_size = Vector2(86, 58)
 	button.modulate = Color(1, 1, 1, 0.82)
 	button.add_theme_font_size_override("font_size", 13)
-	if release_callback.is_valid():
-		button.button_down.connect(release_callback)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
