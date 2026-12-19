@@ -23,9 +23,9 @@ Install Unity 2022.3.62f1 with Windows Build Support and Android Build Support. 
 The Actions workflow named "Build BLOCKBOUND (Windows + Android)" makes a Windows player and an Android APK, uploads both as artifacts, and can publish a combined release ZIP.
 
 GameCI requires a Unity license secret:
-1. Follow https://game.ci/docs/github/activation/ to obtain your Unity Personal license file.
+1. Follow https://game.ci/docs/github/activation/ to activate a Unity Personal license and locate the generated .ulf file.
 2. In GitHub, open Settings -> Secrets and variables -> Actions.
-3. Add a repository secret named UNITY_LICENSE containing the complete license file contents.
+3. Add three repository secrets: UNITY_LICENSE (the complete .ulf file contents), UNITY_EMAIL (the Unity account email), and UNITY_PASSWORD (the Unity account password).
 4. Open Actions, select "Build BLOCKBOUND (Windows + Android)", and click "Run workflow".
 
 The Windows download includes the EXE and its required data folder; keep them together. The Android download is an APK. Persistent world saving and multiplayer are not implemented in this first version.
