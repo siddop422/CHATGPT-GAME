@@ -78,8 +78,76 @@ func configure(p: Node3D, seed_value: int, distance: int) -> void:
 	player = p
 	world_seed = seed_value
 	render_distance = clampi(distance, 2, 6)
+	chunks_per_frame = 1
 	_configure_noise()
 	_queue_chunks(true)
+
+
+# Creates a broad, level and fully supported first landing area. This avoids
+# spawning above a cave, ocean or steep slope while the nearby chunks load.
+func create_safe_spawn_pad(anchor: Vector2i) -> Vector3:
+	var highest_surface := SEA_LEVEL + 2
+	for x in range(anchor.x - 4, anchor.x + 5):
+		for z in range(anchor.y - 4, anchor.y + 5):
+			highest_surface = maxi(highest_surface, get_surface_height(x, z))
+
+	var pad_y := clampi(highest_surface + 1, SEA_LEVEL + 3, WORLD_HEIGHT - 8)
+	for x in range(anchor.x - 4, anchor.x + 5):
+		for z in range(anchor.y - 4, anchor.y + 5):
+			var surface := get_surface_height(x, z)
+			# Fill uneven ground and water up to the shared platform height.
+			for y in range(surface + 1, pad_y):
+				edits[Vector3i(x, y, z)] = DIRT
+			# A four-block support foundation prevents a hollow/cave spawn.
+			for depth in range(1, 5):
+				var foundation_block := DIRT if depth <= 2 else STONE
+				edits[Vector3i(x, pad_y - depth, z)] = foundation_block
+			edits[Vector3i(x, pad_y, z)] = GRASS
+			# Clear trees and foliage over the landing area.
+			for y in range(pad_y + 1, mini(pad_y + 10, WORLD_HEIGHT)):
+				edits[Vector3i(x, y, z)] = AIR
+
+	return Vector3(anchor.x + 0.5, pad_y + 4.0, anchor.y + 0.5)
+
+
+# Synchronously build a safe ring before the player is allowed to move.
+# The rest of the render distance is streamed in by _process().
+func prepare_initial_chunks(world_position: Vector3, radius: int = 1) -> void:
+	var center := Vector2i(
+		floori(world_position.x / CHUNK_SIZE),
+		floori(world_position.z / CHUNK_SIZE)
+	)
+	_queue_chunks(true)
+	var initial: Array[Vector2i] = []
+	for x in range(-radius, radius + 1):
+		for z in range(-radius, radius + 1):
+			initial.append(center + Vector2i(x, z))
+	initial.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.distance_squared_to(center) < b.distance_squared_to(center)
+	)
+	for coord in initial:
+		if not chunks.has(coord):
+			_build_chunk(coord)
+	# Recreate the streaming queue after the initial safety ring is ready.
+	_queue_chunks(true)
+
+
+func is_safe_player_position(position: Vector3) -> bool:
+	if position.y < 1.0 or position.y >= WORLD_HEIGHT - 1:
+		return false
+	var x := floori(position.x)
+	var z := floori(position.z)
+	var surface := get_surface_height(x, z)
+	var safe_floor := maxi(surface, SEA_LEVEL if surface < SEA_LEVEL else surface)
+	return position.y >= float(safe_floor + 1) - 0.25
+
+
+func is_chunk_loaded_at_position(position: Vector3) -> bool:
+	var coord := Vector2i(
+		floori(position.x / CHUNK_SIZE),
+		floori(position.z / CHUNK_SIZE)
+	)
+	return chunks.has(coord)
 
 
 func _process(_delta: float) -> void:
