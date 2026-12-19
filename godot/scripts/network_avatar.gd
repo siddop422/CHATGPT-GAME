@@ -16,6 +16,13 @@ func setup_remote(id: int, start_position: Vector3) -> void:
 	display_name = "Player %d" % id
 	global_position = start_position
 	target_position = start_position
+	var label := get_node_or_null("PlayerName") as Label3D
+	if label != null:
+		label.text = display_name
+	var body := get_node_or_null("Body") as MeshInstance3D
+	if body != null and body.material_override is StandardMaterial3D:
+		var material := body.material_override as StandardMaterial3D
+		material.albedo_color = Color.from_hsv(float(peer_id % 9) / 9.0, 0.58, 0.88)
 
 
 func set_network_state(position: Vector3, yaw: float) -> void:
