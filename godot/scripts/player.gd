@@ -60,6 +60,10 @@ func _physics_process(delta: float) -> void:
 	var direction := (global_transform.basis * Vector3(input_vector.x, 0, input_vector.y)).normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
 	var target_velocity := direction * speed
+	# Never cross into a chunk until its terrain and collision have been built.
+	var predicted_position := global_position + Vector3(target_velocity.x, 0.0, target_velocity.z) * delta
+	if world != null and not world.is_chunk_loaded_at_position(predicted_position):
+		target_velocity = Vector3.ZERO
 	velocity.x = move_toward(velocity.x, target_velocity.x, 24.0 * delta)
 	velocity.z = move_toward(velocity.z, target_velocity.z, 24.0 * delta)
 
@@ -78,6 +82,12 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		fall_start_y = global_position.y
 	move_and_slide()
+
+	# Recover immediately if collision ever fails and the player drops below the world.
+	if global_position.y < -8.0 or global_position.y > VoxelWorld.WORLD_HEIGHT + 20.0:
+		if game != null:
+			game.recover_player()
+		return
 
 	if Input.is_action_just_pressed("mine"):
 		mine_target()
