@@ -2,6 +2,7 @@ extends Node3D
 
 const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 const MOB_SCRIPT = preload("res://scripts/mob.gd")
+const NETWORK_AVATAR_SCRIPT = preload("res://scripts/network_avatar.gd")
 const SAVE_PATH := "user://blockbound_world.cfg"
 
 var world: VoxelWorld
@@ -19,13 +20,18 @@ var crosshair_label: Label
 var hotbar_box: HBoxContainer
 var hotbar_buttons: Array[Button] = []
 var touch_root: Control
+var sky_shader_material: ShaderMaterial
+var _sky_update_timer := 0.0
 var playing := false
 var ui_modal_open := false
 var selected_slot := 0
 var hotbar_items: Array[int] = [
 	VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND, VoxelWorld.LOG,
 	VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
-	VoxelWorld.WOOD_PICKAXE, VoxelWorld.FURNACE
+	VoxelWorld.FURNACE, VoxelWorld.POLISHED_STONE, VoxelWorld.BRICKS,
+	VoxelWorld.LANTERN, VoxelWorld.CHEST, VoxelWorld.OBSIDIAN,
+	VoxelWorld.WOOD_PICKAXE, VoxelWorld.STONE_PICKAXE, VoxelWorld.IRON_PICKAXE,
+	VoxelWorld.WOODEN_SWORD, VoxelWorld.STONE_SWORD, VoxelWorld.IRON_SWORD
 ]
 var inventory: Dictionary = {}
 var mobs: Array[Node] = []
@@ -46,7 +52,12 @@ var settings := {
 	"pixel_textures": true,
 	"vsync": true,
 	"gravity": 22.0,
-	"music_volume": 0.7
+	"music_volume": 0.7,
+	"resolution": 1,
+	"render_scale": 1.0,
+	"glow": true,
+	"clouds": true,
+	"shadow_distance": 75.0
 }
 var waiting_rebind := ""
 var waiting_button: Button
@@ -55,6 +66,14 @@ var _saved_player_position := Vector3(0, 30, 0)
 var _has_saved_player_position := false
 var safe_spawn_position := Vector3(0.5, 35.0, 0.5)
 var settings_config := ConfigFile.new()
+var remote_players: Dictionary = {}
+var remote_player_positions: Dictionary = {}
+var remote_mobs: Dictionary = {}
+var _network_status := "Offline"
+var _network_sync_timer := 0.0
+var _network_mob_timer := 0.0
+const MULTIPLAYER_PORT := 24800
+const MULTIPLAYER_MAX_CLIENTS := 8
 
 const ACTIONS := {
 	"move_forward": ["Move forward", KEY_W],
@@ -64,12 +83,19 @@ const ACTIONS := {
 	"jump": ["Jump", KEY_SPACE],
 	"sprint": ["Sprint", KEY_SHIFT],
 	"craft": ["Crafting", KEY_E],
-	"attack": ["Attack mob", KEY_F]
+	"attack": ["Attack mob", KEY_F],
+	"slot_next": ["Next hotbar item", KEY_BRACKETRIGHT],
+	"slot_prev": ["Previous hotbar item", KEY_BRACKETLEFT]
 }
 
 
 func _ready() -> void:
 	_setup_input_map()
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	if OS.has_feature("android") or OS.has_feature("ios"):
 		settings.render_distance = 3
 	_load_settings()
@@ -119,8 +145,10 @@ func _process(delta: float) -> void:
 	_update_day_night()
 	spawn_timer -= delta
 	if spawn_timer <= 0.0:
-		_spawn_nearby_mob()
+		if not _network_session_active() or multiplayer.is_server():
+			_spawn_nearby_mob()
 		spawn_timer = 7.5
+	_sync_multiplayer(delta)
 	save_timer += delta
 	if save_timer >= 60.0:
 		save_timer = 0.0
@@ -140,6 +168,8 @@ func _setup_input_map() -> void:
 	_add_key_action("sprint", KEY_SHIFT)
 	_add_key_action("craft", KEY_E)
 	_add_key_action("attack", KEY_F)
+	_add_key_action("slot_next", KEY_BRACKETRIGHT)
+	_add_key_action("slot_prev", KEY_BRACKETLEFT)
 	_add_key_action("pause", KEY_ESCAPE)
 	_add_key_action("slot_1", KEY_1)
 	_add_key_action("slot_2", KEY_2)
@@ -528,6 +558,7 @@ func _show_main_menu() -> void:
 	spacer.custom_minimum_size.y = 13
 	column.add_child(spacer)
 	column.add_child(_new_button("PLAY WORLD", _start_game))
+	column.add_child(_new_button("MULTIPLAYER (LAN / IP)", _open_multiplayer))
 	column.add_child(_new_button("SETTINGS", _open_settings))
 	column.add_child(_new_button("SAVE WORLD", save_game))
 	column.add_child(_new_button("QUIT", Callable(self, "_quit_game")))
@@ -539,6 +570,8 @@ func _show_main_menu() -> void:
 
 
 func _start_game() -> void:
+	if is_instance_valid(modal_root):
+		_close_modal()
 	if is_instance_valid(menu_root):
 		menu_root.queue_free()
 	playing = true
@@ -561,6 +594,8 @@ func _show_pause_menu() -> void:
 	column.add_child(_new_button("SETTINGS", _open_settings))
 	column.add_child(_new_button("SAVE WORLD", save_game))
 	column.add_child(_new_button("RETURN TO TITLE", Callable(self, "_return_to_title")))
+	if _network_session_active():
+		column.add_child(_new_button("DISCONNECT MULTIPLAYER", disconnect_multiplayer))
 	column.add_child(_new_button("QUIT GAME", Callable(self, "_quit_game")))
 
 
