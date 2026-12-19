@@ -44,7 +44,7 @@ GitHub Actions automatically builds a Windows x86-64 executable and a directly i
 2. Watch the **Build BLOCKBOUND (Godot Windows + Android)** workflow.
 3. After a successful build, open the generated [GitHub Releases](https://github.com/siddop422/CHATGPT-GAME/releases) and download `BLOCKBOUND.exe`, `BLOCKBOUND.apk`, or the combined ZIP.
 
-The APK is debug-signed for direct testing/installation. Google Play publication requires a private release keystore. The Windows EXE embeds the game data.
+The APK is release-template exported and signed with a temporary CI test key to remove debug overhead. Each build gets a new test key, so uninstall the previous test APK before installing a newer build. Google Play publication requires a private, persistent release keystore. The Windows EXE embeds the game data.
 
 ## Version and renderer
 
@@ -53,3 +53,8 @@ Godot 4.8 stable, released 10 December 2026. GL Compatibility is used for broad 
 ## Scope
 
 This is an original voxel sandbox, not a Minecraft clone using Mojang files. World size has no fixed map boundary: chunks are generated around the player. Water uses an animated vertex-wave material over generated water blocks. The game includes physics-based movement/collision and basic mob AI. Multiplayer and Minecraft-compatible save formats are not included.
+
+
+## Size-optimized release builds
+
+The Windows executable is compressed with UPX (best/LZMA mode) and integrity-tested, with an automatic fallback to the original EXE if UPX rejects it. Android uses the ARM64-only release template rather than the debug template, and both downloads are packaged with maximum ZIP deflate compression. UPX-packed EXEs may occasionally trigger heuristic antivirus warnings; the build retains the clean, uncompressed export only during the build as a fallback.
