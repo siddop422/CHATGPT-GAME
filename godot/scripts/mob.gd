@@ -92,7 +92,7 @@ func _add_cube(part_name: String, part_position: Vector3, part_scale: Vector3, c
 
 
 func _physics_process(delta: float) -> void:
-	if game == null or not is_instance_valid(target):
+	if game == null or not game.playing or not is_instance_valid(target):
 		return
 	_wander_timer -= delta
 	_attack_timer -= delta
