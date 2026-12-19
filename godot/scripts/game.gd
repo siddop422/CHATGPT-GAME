@@ -38,7 +38,7 @@ var hud_timer := 0.0
 var seed_value := 481516
 var settings := {
 	"preset": 1,
-	"render_distance": 3,
+	"render_distance": 4,
 	"fov": 78.0,
 	"sensitivity": 0.0021,
 	"shadows": true,
@@ -52,6 +52,8 @@ var waiting_rebind := ""
 var waiting_button: Button
 var _saved_edits: Array = []
 var _saved_player_position := Vector3(0, 30, 0)
+var _has_saved_player_position := false
+var safe_spawn_position := Vector3(0.5, 35.0, 0.5)
 var settings_config := ConfigFile.new()
 
 const ACTIONS := {
@@ -68,6 +70,8 @@ const ACTIONS := {
 
 func _ready() -> void:
 	_setup_input_map()
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		settings.render_distance = 3
 	_load_settings()
 	_load_saved_world()
 	_create_environment()
@@ -206,6 +210,7 @@ func _load_saved_world() -> void:
 			inventory[id] = int(counts[id])
 	else:
 		inventory = {VoxelWorld.DIRT: 24, VoxelWorld.STONE: 16, VoxelWorld.LOG: 6}
+	_has_saved_player_position = config.has_section_key("player", "position")
 	_saved_player_position = config.get_value("player", "position", Vector3(0, 30, 0))
 	health = float(config.get_value("player", "health", 100.0))
 	_load_control_bindings(config)
@@ -269,13 +274,29 @@ func _create_world_and_player() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.setup(self, world)
-	player.global_position = Vector3(0.5, 32.0, 0.5)
+	player.global_position = Vector3(0.5, 36.0, 0.5)
 	world.configure(player, seed_value, int(settings.render_distance))
 	world.import_edits(_saved_edits)
+
+	# Keep an existing save only when the saved feet position is above solid
+	# terrain and inside the playable vertical range. Repair unsafe saves.
 	var saved_position: Vector3 = _saved_player_position
-	if saved_position.y > 0.0 and saved_position.y < VoxelWorld.WORLD_HEIGHT + 10:
+	if _has_saved_player_position and absf(saved_position.x) < 10000000.0 and absf(saved_position.z) < 10000000.0 and world.is_safe_player_position(saved_position):
 		player.global_position = saved_position
-	player.health = health
+	else:
+		var anchor := Vector2i.ZERO
+		if _has_saved_player_position and absf(saved_position.x) < 10000000.0 and absf(saved_position.z) < 10000000.0:
+			anchor = Vector2i(floori(saved_position.x), floori(saved_position.z))
+		player.global_position = world.create_safe_spawn_pad(anchor)
+
+	safe_spawn_position = player.global_position
+	player.velocity = Vector3.ZERO
+	player.health = clampf(health, 1.0, 100.0)
+
+	# Desktop preloads a 5x5 chunk area; phones preload a 3x3 area.
+	# All those chunks have collision before Play is enabled.
+	var preload_radius := 1 if OS.has_feature("android") or OS.has_feature("ios") else 2
+	world.prepare_initial_chunks(player.global_position, preload_radius)
 
 
 func _build_ui() -> void:
@@ -978,11 +999,22 @@ func player_died() -> void:
 
 
 func _respawn() -> void:
+	world.prepare_initial_chunks(safe_spawn_position, 1)
 	player.health = 100.0
 	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(0.5, world.get_surface_height(0, 0) + 3.0, 0.5)
+	player.global_position = safe_spawn_position
 	_close_modal()
 	playing = true
+
+
+func recover_player() -> void:
+	# Emergency recovery for a missed collision or a chunk that was not ready.
+	if player == null or world == null:
+		return
+	world.prepare_initial_chunks(safe_spawn_position, 1)
+	player.velocity = Vector3.ZERO
+	player.global_position = safe_spawn_position
+	player.health = maxf(player.health, 25.0)
 
 
 func take_damage(amount: float) -> void:
