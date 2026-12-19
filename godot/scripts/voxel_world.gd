@@ -437,7 +437,7 @@ func set_block(position: Vector3i, block: int) -> bool:
 			_rebuild_chunk(coord)
 	if block == AIR:
 		for direction in [Vector3i(0,1,0), Vector3i(0,-1,0), Vector3i(-1,0,0), Vector3i(1,0,0), Vector3i(0,0,1), Vector3i(0,0,-1)]:
-			var neighbor := position + direction
+			var neighbor: Vector3i = position + direction
 			if get_block_at(neighbor) == WATER and not fluid_frontier.has(neighbor):
 				fluid_frontier.append(neighbor)
 	return true
