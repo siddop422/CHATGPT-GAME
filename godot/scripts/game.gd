@@ -67,6 +67,8 @@ var _has_saved_player_position := false
 var safe_spawn_position := Vector3(0.5, 35.0, 0.5)
 var settings_config := ConfigFile.new()
 var remote_players: Dictionary = {}
+var network_address_input: LineEdit
+var network_feedback_label: Label
 var remote_player_positions: Dictionary = {}
 var remote_mobs: Dictionary = {}
 var _network_status := "Offline"
@@ -652,6 +654,330 @@ func _show_main_menu() -> void:
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_color_override("font_color", Color(0.68, 0.74, 0.73))
 	column.add_child(footer)
+
+
+
+func _open_multiplayer() -> void:
+	var column := _show_center_panel("MULTIPLAYER / CO-OP")
+	var explanation := Label.new()
+	explanation.text = "Host a world on this device, or join a friend using their LAN IP address. UDP port 24800."
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(explanation)
+	column.add_child(_new_button("HOST WORLD", _host_multiplayer))
+	var address_label := Label.new()
+	address_label.text = "Host IP address"
+	column.add_child(address_label)
+	network_address_input = LineEdit.new()
+	network_address_input.placeholder_text = "Example: 192.168.1.20"
+	network_address_input.text = "127.0.0.1"
+	network_address_input.custom_minimum_size.x = 360
+	column.add_child(network_address_input)
+	column.add_child(_new_button("JOIN WORLD", func(): _join_multiplayer(network_address_input.text)))
+	network_feedback_label = Label.new()
+	network_feedback_label.text = _network_status
+	network_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(network_feedback_label)
+	column.add_child(_new_button("BACK", func(): _close_modal()))
+
+
+func _host_multiplayer() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	var result := peer.create_server(MULTIPLAYER_PORT, MULTIPLAYER_MAX_CLIENTS)
+	if result != OK:
+		_network_status = "Could not host: %s" % error_string(result)
+		if is_instance_valid(network_feedback_label):
+			network_feedback_label.text = _network_status
+		return
+	multiplayer.multiplayer_peer = peer
+	_network_status = "Hosting LAN world on UDP %d" % MULTIPLAYER_PORT
+	_close_modal()
+	_start_game()
+
+
+func _join_multiplayer(address: String) -> void:
+	var host_address := address.strip_edges()
+	if host_address.is_empty():
+		_network_status = "Enter the host's IP address."
+		if is_instance_valid(network_feedback_label):
+			network_feedback_label.text = _network_status
+		return
+	var peer := ENetMultiplayerPeer.new()
+	var result := peer.create_client(host_address, MULTIPLAYER_PORT)
+	if result != OK:
+		_network_status = "Could not connect: %s" % error_string(result)
+		if is_instance_valid(network_feedback_label):
+			network_feedback_label.text = _network_status
+		return
+	multiplayer.multiplayer_peer = peer
+	_network_status = "Connecting to %s..." % host_address
+	if is_instance_valid(network_feedback_label):
+		network_feedback_label.text = _network_status
+
+
+func _network_session_active() -> bool:
+	return multiplayer.multiplayer_peer is ENetMultiplayerPeer
+
+
+func is_network_client() -> bool:
+	return _network_session_active() and not multiplayer.is_server()
+
+
+func disconnect_multiplayer() -> void:
+	if _network_session_active():
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	for avatar in remote_players.values():
+		if is_instance_valid(avatar):
+			avatar.queue_free()
+	for mob in remote_mobs.values():
+		if is_instance_valid(mob):
+			mob.queue_free()
+	remote_players.clear()
+	remote_player_positions.clear()
+	remote_mobs.clear()
+	_network_status = "Offline"
+	if playing:
+		_update_hud()
+	else:
+		_open_multiplayer()
+
+
+func _on_connected_to_server() -> void:
+	_network_status = "Connected to host"
+	_close_modal()
+	_start_game()
+
+
+func _on_connection_failed() -> void:
+	_network_status = "Connection failed. Check the IP, firewall and UDP port 24800."
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if is_instance_valid(network_feedback_label):
+		network_feedback_label.text = _network_status
+
+
+func _on_server_disconnected() -> void:
+	_network_status = "Host disconnected"
+	disconnect_multiplayer()
+
+
+func _on_peer_connected(peer_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	_ensure_remote_avatar(peer_id)
+	remote_player_positions[peer_id] = Vector3.ZERO
+	# Tell the joining player about the host and everyone already connected.
+	rpc_id(peer_id, "_rpc_add_remote_player", 1)
+	for existing_id in multiplayer.get_peers():
+		if existing_id != peer_id:
+			rpc_id(peer_id, "_rpc_add_remote_player", existing_id)
+	# Tell existing clients about the new player.
+	rpc("_rpc_add_remote_player", peer_id)
+	_send_world_snapshot(peer_id)
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	remote_player_positions.erase(peer_id)
+	_remove_remote_avatar(peer_id)
+	if multiplayer.is_server():
+		rpc("_rpc_remove_remote_player", peer_id)
+
+
+func _ensure_remote_avatar(peer_id: int) -> void:
+	if peer_id == multiplayer.get_unique_id() or remote_players.has(peer_id):
+		return
+	var avatar := NETWORK_AVATAR_SCRIPT.new() as NetworkAvatar
+	avatar.name = "RemotePlayer_%d" % peer_id
+	avatar.setup_remote(peer_id, remote_player_positions.get(peer_id, safe_spawn_position))
+	add_child(avatar)
+	remote_players[peer_id] = avatar
+
+
+func _remove_remote_avatar(peer_id: int) -> void:
+	if remote_players.has(peer_id):
+		var avatar: Node = remote_players[peer_id]
+		if is_instance_valid(avatar):
+			avatar.queue_free()
+		remote_players.erase(peer_id)
+
+
+func _send_world_snapshot(peer_id: int) -> void:
+	if world == null:
+		return
+	rpc_id(peer_id, "_rpc_world_snapshot_start", seed_value, day_time)
+	var rows := world.export_edits()
+	for first in range(0, rows.size(), 128):
+		var batch: Array = rows.slice(first, mini(first + 128, rows.size()))
+		rpc_id(peer_id, "_rpc_world_snapshot_batch", batch)
+	rpc_id(peer_id, "_rpc_world_snapshot_done")
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_add_remote_player(peer_id: int) -> void:
+	_ensure_remote_avatar(peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_remove_remote_player(peer_id: int) -> void:
+	_remove_remote_avatar(peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_world_snapshot_start(snapshot_seed: int, snapshot_day: float) -> void:
+	world.clear_generated_chunks()
+	world.edits.clear()
+	seed_value = snapshot_seed
+	day_time = snapshot_day
+	world.configure(player, seed_value, int(settings.render_distance))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_world_snapshot_batch(rows: Array) -> void:
+	for row in rows:
+		if row is Array and row.size() == 4:
+			world.edits[Vector3i(int(row[0]), int(row[1]), int(row[2]))] = int(row[3])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_world_snapshot_done() -> void:
+	world.prepare_initial_chunks(player.global_position, 1)
+	_update_day_night()
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_submit_player_state(peer_id: int, position: Vector3, yaw: float, pitch: float) -> void:
+	if not _network_session_active() or not multiplayer.is_server():
+		return
+	if multiplayer.get_remote_sender_id() != peer_id:
+		return
+	remote_player_positions[peer_id] = position
+	if remote_players.has(peer_id) and is_instance_valid(remote_players[peer_id]):
+		remote_players[peer_id].set_network_state(position, yaw)
+	rpc("_rpc_receive_player_state", peer_id, position, yaw, pitch)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_receive_player_state(peer_id: int, position: Vector3, yaw: float, _pitch: float) -> void:
+	if peer_id == multiplayer.get_unique_id():
+		return
+	remote_player_positions[peer_id] = position
+	_ensure_remote_avatar(peer_id)
+	if remote_players.has(peer_id) and is_instance_valid(remote_players[peer_id]):
+		remote_players[peer_id].set_network_state(position, yaw)
+
+
+func _sync_multiplayer(delta: float) -> void:
+	if not _network_session_active() or not playing:
+		return
+	_network_sync_timer += delta
+	if _network_sync_timer >= 0.05:
+		_network_sync_timer = 0.0
+		if multiplayer.is_server():
+			remote_player_positions[1] = player.global_position
+			rpc("_rpc_receive_player_state", 1, player.global_position, player.rotation.y, player.camera.rotation.x)
+		else:
+			rpc_id(1, "_rpc_submit_player_state", multiplayer.get_unique_id(), player.global_position, player.rotation.y, player.camera.rotation.x)
+
+	if multiplayer.is_server():
+		_network_mob_timer += delta
+		if _network_mob_timer >= 0.15:
+			_network_mob_timer = 0.0
+			var snapshot: Array = []
+			for mob in mobs:
+				if is_instance_valid(mob):
+					snapshot.append([mob.network_id, mob.kind, mob.global_position, mob.rotation.y, mob.health])
+			rpc("_rpc_receive_mob_snapshot", snapshot)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_receive_mob_snapshot(snapshot: Array) -> void:
+	if multiplayer.is_server():
+		return
+	var seen: Dictionary = {}
+	for row in snapshot:
+		if not row is Array or row.size() < 5:
+			continue
+		var id := int(row[0])
+		seen[id] = true
+		var mob: VoxelMob
+		if remote_mobs.has(id) and is_instance_valid(remote_mobs[id]):
+			mob = remote_mobs[id]
+		else:
+			mob = MOB_SCRIPT.new() as VoxelMob
+			mob.network_id = id
+			add_child(mob)
+			mob.setup(self, int(row[1]), player)
+			mob.network_id = id
+			mob.network_replica = true
+			mob.set_physics_process(false)
+			mob.collision_layer = 4
+			mob.collision_mask = 0
+			remote_mobs[id] = mob
+		mob.global_position = row[2]
+		mob.rotation.y = float(row[3])
+		mob.health = float(row[4])
+	for old_id in remote_mobs.keys():
+		if not seen.has(old_id):
+			var old_mob: Node = remote_mobs[old_id]
+			if is_instance_valid(old_mob):
+				old_mob.queue_free()
+			remote_mobs.erase(old_id)
+
+
+func request_world_block_change(position: Vector3i, block: int) -> bool:
+	if world == null:
+		return false
+	if _network_session_active():
+		if multiplayer.is_server():
+			return _apply_world_block_change(position, block)
+		rpc_id(1, "_rpc_request_world_block_change", position, block)
+		return true
+	return world.set_block(position, block)
+
+
+func _apply_world_block_change(position: Vector3i, block: int) -> bool:
+	if block < VoxelWorld.AIR or block > VoxelWorld.OBSIDIAN:
+		return false
+	if not world.set_block(position, block):
+		return false
+	rpc("_rpc_apply_world_block_change", position, block)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_world_block_change(position: Vector3i, block: int) -> void:
+	if not multiplayer.is_server() or block < VoxelWorld.AIR or block > VoxelWorld.OBSIDIAN:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not remote_player_positions.has(sender):
+		return
+	var target_center := Vector3(position) + Vector3.ONE * 0.5
+	if remote_player_positions[sender].distance_to(target_center) > 8.0:
+		return
+	_apply_world_block_change(position, block)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_apply_world_block_change(position: Vector3i, block: int) -> void:
+	world.set_block(position, block)
+
+
+func request_mob_damage(network_id: int, amount: float) -> void:
+	if is_network_client():
+		rpc_id(1, "_rpc_request_mob_damage", network_id, clampf(amount, 1.0, 10.0))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_mob_damage(network_id: int, amount: float) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not remote_player_positions.has(sender):
+		return
+	for mob in mobs:
+		if is_instance_valid(mob) and mob.network_id == network_id:
+			if remote_player_positions[sender].distance_to(mob.global_position) <= 6.0:
+				mob.take_damage(clampf(amount, 1.0, 10.0))
+			return
 
 
 func _start_game() -> void:
