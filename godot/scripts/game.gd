@@ -16,6 +16,7 @@ var menu_root: Control
 var hud_root: Control
 var modal_root: Control
 var status_label: Label
+var network_label: Label
 var crosshair_label: Label
 var hotbar_box: HBoxContainer
 var hotbar_buttons: Array[Button] = []
@@ -449,6 +450,16 @@ func _build_hud() -> void:
 	status_label.add_theme_constant_override("shadow_offset_x", 2)
 	status_label.add_theme_constant_override("shadow_offset_y", 2)
 	hud_root.add_child(status_label)
+
+	network_label = Label.new()
+	network_label.position = Vector2(18, 39)
+	network_label.add_theme_font_size_override("font_size", 13)
+	network_label.add_theme_color_override("font_color", Color(0.80, 0.94, 0.72))
+	network_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	network_label.add_theme_constant_override("shadow_offset_x", 1)
+	network_label.add_theme_constant_override("shadow_offset_y", 1)
+	network_label.visible = false
+	hud_root.add_child(network_label)
 
 	crosshair_label = Label.new()
 	crosshair_label.text = "+"
@@ -1450,6 +1461,9 @@ func _update_hud() -> void:
 	status_label.text = "BLOCKBOUND  |  %s  |  HP %d  |  X %d Z %d  |  MOBS %d  |  %s" % [
 		phase, roundi(player.health), roundi(position.x), roundi(position.z), mob_count, connection_text
 	]
+	network_label.visible = _network_session_active()
+	if network_label.visible:
+		network_label.text = _network_status
 	_update_hotbar()
 
 
