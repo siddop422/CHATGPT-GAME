@@ -4,10 +4,10 @@ class_name VoxelMob
 enum MobKind { SHEEP, PIG, ZOMBIE, CAVE_CRAWLER }
 
 var kind := MobKind.SHEEP
-var game: Node
+var game
 var health := 8.0
 var speed := 1.5
-var target: Node3D
+var target: VoxelPlayer
 var _wander_direction := Vector3.ZERO
 var _wander_timer := 0.0
 var _attack_timer := 0.0
@@ -15,7 +15,7 @@ var _leg_phase := 0.0
 var _legs: Array[MeshInstance3D] = []
 
 
-func setup(game_node: Node, mob_kind: int, player: Node3D) -> void:
+func setup(game_node: Node, mob_kind: int, player: VoxelPlayer) -> void:
 	game = game_node
 	kind = mob_kind
 	target = player
@@ -132,5 +132,5 @@ func take_damage(amount: float) -> void:
 	health -= amount
 	if health <= 0.0:
 		if game != null:
-			game.mob_died(self, kind)
+			game.call("mob_died", self, kind)
 		queue_free()
