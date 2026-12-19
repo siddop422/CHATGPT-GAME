@@ -58,3 +58,10 @@ This is an original voxel sandbox, not a Minecraft clone using Mojang files. Wor
 ## Size-optimized release builds
 
 The Windows executable is compressed with UPX (best/LZMA mode) and integrity-tested, with an automatic fallback to the original EXE if UPX rejects it. Android uses the ARM64-only release template rather than the debug template, and both downloads are packaged with maximum ZIP deflate compression. UPX-packed EXEs may occasionally trigger heuristic antivirus warnings; the build retains the clean, uncompressed export only during the build as a fallback.
+
+
+## Smaller downloads
+
+The Windows player is packed with UPX 5.3.1 using best/LZMA compression and tested after packing. If UPX refuses the EXE, the workflow restores the original uncompressed binary. The Android APK is exported with the release template (not the larger debug template) and contains only ARM64. The Windows console wrapper is disabled. ZIP downloads use maximum DEFLATE compression.
+
+UPX-packed Windows executables are sometimes treated suspiciously by heuristic antivirus scanners even when benign. This is a trade-off for a smaller single-file EXE. A clean, unpacked fallback is used automatically when UPX packing fails.
