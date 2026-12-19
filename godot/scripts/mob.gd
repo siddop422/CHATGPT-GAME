@@ -6,6 +6,7 @@ enum MobKind { SHEEP, PIG, ZOMBIE, CAVE_CRAWLER }
 var kind := MobKind.SHEEP
 var network_id := 0
 var network_replica := false
+var last_attacker_peer_id := 1
 var game
 var health := 8.0
 var speed := 1.5
@@ -152,5 +153,5 @@ func take_damage(amount: float) -> void:
 	health -= amount
 	if health <= 0.0:
 		if game != null:
-			game.call("mob_died", self, kind)
+			game.call("mob_died", self, kind, last_attacker_peer_id)
 		queue_free()
