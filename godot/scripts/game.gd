@@ -452,11 +452,15 @@ func _show_center_panel(title_text: String) -> VBoxContainer:
 	modal_root.add_child(center)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style())
-	panel.custom_minimum_size = Vector2(480, 0)
+	panel.custom_minimum_size = Vector2(500, minf(get_viewport().get_visible_rect().size.y * 0.86, 720.0))
 	center.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
 	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 10)
-	panel.add_child(column)
+	scroll.add_child(column)
 	var title := Label.new()
 	title.text = title_text
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -535,11 +539,7 @@ func _show_pause_menu() -> void:
 	column.add_child(_new_button("RESUME", func(): _close_modal()))
 	column.add_child(_new_button("SETTINGS", _open_settings))
 	column.add_child(_new_button("SAVE WORLD", save_game))
-	column.add_child(_new_button("RETURN TO TITLE", func():
-		save_game()
-		_close_modal()
-		_show_main_menu()
-	))
+	column.add_child(_new_button("RETURN TO TITLE", Callable(self, "_return_to_title")))
 	column.add_child(_new_button("QUIT GAME", Callable(self, "_quit_game")))
 
 
@@ -720,7 +720,7 @@ func _key_name(event: InputEventKey) -> String:
 
 
 func _open_crafting() -> void:
-	if ui_modal_open or not playing:
+	if not playing:
 		return
 	var column := _show_center_panel("CRAFTING & INVENTORY")
 	var inventory_label := Label.new()
@@ -731,7 +731,8 @@ func _open_crafting() -> void:
 		["4 Sticks", "2 Planks", "sticks"],
 		["Wooden Pickaxe", "3 Planks + 2 Sticks", "pickaxe"],
 		["Crafting Table", "4 Planks", "table"],
-		["Furnace", "8 Stone + 4 Planks", "furnace"]
+		["Furnace", "8 Stone + 4 Planks", "furnace"],
+		["Smelt Iron Ingot", "1 Iron Ore + 1 Coal (requires furnace)", "smelt"]
 	]
 	for recipe in recipes:
 		var line: String = recipe[0] + "  —  " + recipe[1]
@@ -763,6 +764,11 @@ func _craft_recipe(recipe: String) -> void:
 				add_item(VoxelWorld.STONE, -8)
 				add_item(VoxelWorld.PLANKS, -4)
 				add_item(VoxelWorld.FURNACE, 1)
+		"smelt":
+			if get_item_count(VoxelWorld.FURNACE) >= 1 and get_item_count(VoxelWorld.IRON_ORE) >= 1 and get_item_count(VoxelWorld.COAL) >= 1:
+				add_item(VoxelWorld.IRON_ORE, -1)
+				add_item(VoxelWorld.COAL, -1)
+				add_item(VoxelWorld.IRON_INGOT, 1)
 	_save_inventory()
 	_open_crafting()
 
@@ -968,7 +974,7 @@ func player_died() -> void:
 	column.add_child(Label.new())
 	column.add_child(_new_button("RESPAWN", _respawn))
 	column.add_child(_new_button("SAVE WORLD", save_game))
-	column.add_child(_new_button("RETURN TO TITLE", func(): _close_modal(); _show_main_menu()))
+	column.add_child(_new_button("RETURN TO TITLE", Callable(self, "_return_to_title")))
 
 
 func _respawn() -> void:
@@ -986,3 +992,9 @@ func take_damage(amount: float) -> void:
 func _quit_game() -> void:
 	save_game()
 	get_tree().quit()
+
+
+func _return_to_title() -> void:
+	save_game()
+	_close_modal()
+	_show_main_menu()
