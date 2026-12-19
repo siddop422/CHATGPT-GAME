@@ -89,21 +89,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build
-          "$GODOT_BIN" --headless --path godot --export-release "Windows Desktop" build/BLOCKBOUND.exe
+          mkdir -p godot/build
+          "$GODOT_BIN" --headless --path godot --export-release "Windows Desktop" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.exe"
 
       - name: Export Android APK
         shell: bash
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path godot --export-debug "Android APK" build/BLOCKBOUND.apk
-          test -s build/BLOCKBOUND.apk
+          mkdir -p godot/build
+          "$GODOT_BIN" --headless --path godot --export-debug "Android APK" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.apk"
+          test -s godot/build/BLOCKBOUND.apk
 
       - name: Package downloads
         shell: bash
         run: |
           set -euo pipefail
-          cd build
+          cd godot/build
+          test -s BLOCKBOUND.exe
+          test -s BLOCKBOUND.apk
           zip -q BLOCKBOUND-Windows.zip BLOCKBOUND.exe
           zip -q BLOCKBOUND-Android-APK.zip BLOCKBOUND.apk
           zip -q BLOCKBOUND-All-Platforms.zip BLOCKBOUND.exe BLOCKBOUND.apk
@@ -114,10 +117,10 @@ jobs:
         with:
           name: BLOCKBOUND-Windows-EXE-and-Android-APK
           path: |
-            build/BLOCKBOUND.exe
-            build/BLOCKBOUND.apk
-            build/BLOCKBOUND-All-Platforms.zip
-            build/SHA256SUMS.txt
+            godot/build/BLOCKBOUND.exe
+            godot/build/BLOCKBOUND.apk
+            godot/build/BLOCKBOUND-All-Platforms.zip
+            godot/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -129,7 +132,7 @@ jobs:
           name: BLOCKBOUND Godot Build ${{ github.run_number }}
           generate_release_notes: true
           files: |
-            build/BLOCKBOUND.exe
-            build/BLOCKBOUND.apk
-            build/BLOCKBOUND-All-Platforms.zip
-            build/SHA256SUMS.txt
+            godot/build/BLOCKBOUND.exe
+            godot/build/BLOCKBOUND.apk
+            godot/build/BLOCKBOUND-All-Platforms.zip
+            godot/build/SHA256SUMS.txt
