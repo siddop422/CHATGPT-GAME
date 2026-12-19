@@ -4,6 +4,8 @@ class_name VoxelMob
 enum MobKind { SHEEP, PIG, ZOMBIE, CAVE_CRAWLER }
 
 var kind := MobKind.SHEEP
+var network_id := 0
+var network_replica := false
 var game
 var health := 8.0
 var speed := 1.5
@@ -92,7 +94,7 @@ func _add_cube(part_name: String, part_position: Vector3, part_scale: Vector3, c
 
 
 func _physics_process(delta: float) -> void:
-	if game == null or not game.playing or not is_instance_valid(target):
+	if network_replica or game == null or not game.playing or not is_instance_valid(target):
 		return
 	_wander_timer -= delta
 	_attack_timer -= delta
@@ -129,6 +131,8 @@ func _physics_process(delta: float) -> void:
 
 
 func take_damage(amount: float) -> void:
+	if network_replica:
+		return
 	health -= amount
 	if health <= 0.0:
 		if game != null:
