@@ -780,6 +780,7 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	remote_player_positions.erase(peer_id)
+	remote_player_health.erase(peer_id)
 	_remove_remote_avatar(peer_id)
 	if multiplayer.is_server():
 		rpc("_rpc_remove_remote_player", peer_id)
@@ -1533,7 +1534,7 @@ func save_game() -> void:
 	config.set_value("player", "position", player.global_position)
 	config.set_value("player", "health", player.health)
 	var values: Array[int] = []
-	for id in range(VoxelWorld.FURNACE + 1):
+	for id in range(VoxelWorld.MAX_ITEM_ID + 1):
 		values.append(get_item_count(id))
 	config.set_value("player", "inventory", values)
 	for key in settings.keys():
@@ -1677,6 +1678,8 @@ func _quit_game() -> void:
 
 
 func _return_to_title() -> void:
+	if _network_session_active():
+		disconnect_multiplayer()
 	save_game()
 	_close_modal()
 	_show_main_menu()
