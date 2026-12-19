@@ -44,7 +44,7 @@ var hud_timer := 0.0
 var seed_value := 481516
 var settings := {
 	"preset": 1,
-	"render_distance": 4,
+	"render_distance": 3,
 	"fov": 78.0,
 	"sensitivity": 0.0021,
 	"shadows": true,
@@ -54,10 +54,10 @@ var settings := {
 	"gravity": 22.0,
 	"music_volume": 0.7,
 	"resolution": 1,
-	"render_scale": 1.0,
-	"glow": true,
+	"render_scale": 0.80,
+	"glow": false,
 	"clouds": true,
-	"shadow_distance": 75.0
+	"shadow_distance": 55.0
 }
 var waiting_rebind := ""
 var waiting_button: Button
