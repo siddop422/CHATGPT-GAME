@@ -139,7 +139,7 @@ func mine_target() -> void:
 func place_target() -> void:
 	if world == null or game == null:
 		return
-	var selected := game.get_selected_item()
+	var selected: int = game.get_selected_item()
 	if not game.is_placeable(selected) or game.get_item_count(selected) <= 0:
 		return
 	var hit := _ray_hit()
