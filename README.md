@@ -12,9 +12,11 @@ The active project is in `godot/`. Open that folder with Godot 4.8 stable.
 - Procedural trees with trunks and leaf canopies.
 - First-person gravity, collision, jumping, fall damage, mining and block placement.
 - Passive sheep and pigs, hostile zombies and cave crawlers with simple roam/chase/attack AI.
-- Nine-slot hotbar, inventory and crafting recipes for planks, sticks, a wooden pickaxe, crafting table and furnace.
-- Day/night cycle, dynamic sun lighting, shadows, fog and translucent animated water.
-- Graphics presets, render distance, FOV, mouse sensitivity, texture filtering, VSync, fullscreen and gravity settings.
+- Expanded crafting progression: planks, sticks, wood/stone/iron pickaxes, wood/stone/iron swords, polished stone, bricks, lanterns, storage chests, obsidian, crafting tables and furnaces.
+- Scrollable 19-item hotbar with keyboard cycling and weapon-specific melee damage.
+- Direct-IP/ LAN co-op for up to 8 clients: player avatars, shared block edits, host-synced world edits and mob snapshots, plus server-side mob targeting and combat.
+- Day/night cycle, custom cloud-and-star sky shader, sun disk, bloom, dynamic sun lighting, shadows, fog and translucent animated water.
+- Graphics presets, window resolution, 3D render scaling, render distance, FOV, mouse sensitivity, texture filtering, bloom, clouds, shadow distance, VSync, fullscreen and gravity settings.
 - Custom key binding screen and Android touch movement/look/mine/place/jump/craft/attack controls.
 - Autosave for block edits, player position, health, inventory, time, settings and custom bindings.
 - Offline runtime. No external runtime assets or network services.
@@ -33,6 +35,7 @@ The active project is in `godot/`. Open that folder with Godot 4.8 stable.
 | Crafting | E |
 | Hotbar | 1–9 |
 | Pause | Esc |
+| Cycle hotbar | [ / ] |
 
 Controls can be remapped in Settings. On Android, drag the right side to look and use the on-screen movement/action buttons.
 
@@ -50,9 +53,13 @@ The APK is release-template exported and signed with a temporary CI test key to 
 
 Godot 4.8 stable, released 10 December 2026. GL Compatibility is used for broad Windows/Android hardware support. Android export uses JDK 17 and Android SDK API 36.
 
+## Multiplayer notes
+
+Use **Multiplayer → Host World** on one device, then **Join World** on other devices using the host's local network IP address. The game uses UDP port `24800` and supports up to 8 joining players. Allow the game through the host firewall. Playing across the public internet may require router port-forwarding; there is no matchmaking, relay or public server browser yet. The host authoritatively streams player positions, mobs, world edits and join snapshots. Player inventories are currently local to each player.
+
 ## Scope
 
-This is an original voxel sandbox, not a Minecraft clone using Mojang files. World size has no fixed map boundary: chunks are generated around the player. Water uses an animated vertex-wave material over generated water blocks. The game includes physics-based movement/collision and basic mob AI. Multiplayer and Minecraft-compatible save formats are not included.
+This is an original voxel sandbox, not a Minecraft clone using Mojang files. World size has no fixed map boundary: chunks are generated around the player. Water uses an animated vertex-wave material over generated water blocks. The game includes physics-based movement/collision and basic mob AI.
 
 
 ## Smaller downloads
