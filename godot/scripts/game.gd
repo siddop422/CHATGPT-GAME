@@ -905,7 +905,7 @@ func save_game() -> void:
 	config.set_value("player", "position", player.global_position)
 	config.set_value("player", "health", player.health)
 	var values: Array[int] = []
-	for id in range(VoxelWorld.IRON_INGOT + 1):
+	for id in range(VoxelWorld.FURNACE + 1):
 		values.append(get_item_count(id))
 	config.set_value("player", "inventory", values)
 	for key in settings.keys():
