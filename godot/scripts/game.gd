@@ -25,7 +25,7 @@ var selected_slot := 0
 var hotbar_items: Array[int] = [
 	VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND, VoxelWorld.LOG,
 	VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
-	VoxelWorld.WOOD_PICKAXE, VoxelWorld.GRASS
+	VoxelWorld.WOOD_PICKAXE, VoxelWorld.FURNACE
 ]
 var inventory: Dictionary = {}
 var mobs: Array[Node] = []
@@ -190,7 +190,7 @@ func _load_saved_world() -> void:
 			VoxelWorld.DIRT: 24, VoxelWorld.STONE: 16, VoxelWorld.SAND: 8,
 			VoxelWorld.LOG: 6, VoxelWorld.LEAVES: 0, VoxelWorld.PLANKS: 0,
 			VoxelWorld.CRAFTING_TABLE: 0, VoxelWorld.WOOD_PICKAXE: 0,
-			VoxelWorld.STICK: 0, VoxelWorld.COAL: 0, VoxelWorld.IRON_INGOT: 0,
+			VoxelWorld.STICK: 0, VoxelWorld.COAL: 0, VoxelWorld.IRON_INGOT: 0, VoxelWorld.FURNACE: 0,
 			VoxelWorld.RAW_MEAT: 0, VoxelWorld.WOOL: 0
 		}
 		return
@@ -560,6 +560,7 @@ func _open_settings() -> void:
 	_add_slider(column, "Chunk render distance", 2, 6, float(settings.render_distance), 1, func(value: float):
 		settings.render_distance = int(value)
 		world.render_distance = int(value)
+		world.force_refresh()
 		_save_settings()
 	)
 	_add_slider(column, "Field of view", 65, 105, float(settings.fov), 1, func(value: float):
@@ -761,14 +762,14 @@ func _craft_recipe(recipe: String) -> void:
 			if get_item_count(VoxelWorld.STONE) >= 8 and get_item_count(VoxelWorld.PLANKS) >= 4:
 				add_item(VoxelWorld.STONE, -8)
 				add_item(VoxelWorld.PLANKS, -4)
-				add_item(VoxelWorld.CRAFTING_TABLE, 1)
+				add_item(VoxelWorld.FURNACE, 1)
 	_save_inventory()
 	_open_crafting()
 
 
 func _inventory_summary() -> String:
 	var parts: Array[String] = []
-	for id in [VoxelWorld.LOG, VoxelWorld.PLANKS, VoxelWorld.STICK, VoxelWorld.STONE, VoxelWorld.COAL, VoxelWorld.IRON_INGOT]:
+	for id in [VoxelWorld.LOG, VoxelWorld.PLANKS, VoxelWorld.STICK, VoxelWorld.STONE, VoxelWorld.COAL, VoxelWorld.IRON_INGOT, VoxelWorld.FURNACE]:
 		parts.append("%s: %d" % [_item_name(id), get_item_count(id)])
 	return "     ".join(parts)
 
@@ -832,7 +833,7 @@ func is_placeable(item: int) -> bool:
 	return item in [
 		VoxelWorld.GRASS, VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND,
 		VoxelWorld.LOG, VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
-		VoxelWorld.SNOW
+		VoxelWorld.SNOW, VoxelWorld.FURNACE
 	]
 
 
@@ -849,6 +850,7 @@ func _item_name(item: int) -> String:
 		VoxelWorld.COAL_ORE: return "Coal Ore"
 		VoxelWorld.IRON_ORE: return "Iron Ore"
 		VoxelWorld.SNOW: return "Snow"
+		VoxelWorld.FURNACE: return "Furnace"
 		VoxelWorld.STICK: return "Sticks"
 		VoxelWorld.WOOD_PICKAXE: return "Wood Pick"
 		VoxelWorld.COAL: return "Coal"
@@ -860,7 +862,7 @@ func _item_name(item: int) -> String:
 
 func _save_inventory() -> void:
 	var values: Array[int] = []
-	for id in range(VoxelWorld.IRON_INGOT + 1):
+	for id in range(VoxelWorld.FURNACE + 1):
 		values.append(get_item_count(id))
 	settings_config.set_value("player", "inventory", values)
 	settings_config.save(SAVE_PATH)
