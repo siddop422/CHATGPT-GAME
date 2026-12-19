@@ -133,7 +133,7 @@ func mine_target() -> void:
 		return
 	var collider: Object = hit.get("collider")
 	if collider is VoxelMob:
-		var mob_damage := game.get_weapon_damage()
+		var mob_damage: float = float(game.get_weapon_damage())
 		if game.is_network_client():
 			game.request_mob_damage(collider.network_id, mob_damage)
 		else:
@@ -178,7 +178,7 @@ func attack_target() -> void:
 		return
 	var collider: Object = hit.get("collider")
 	if collider is VoxelMob:
-		var damage := game.get_weapon_damage()
+		var damage: float = float(game.get_weapon_damage())
 		if game.is_network_client():
 			game.request_mob_damage(collider.network_id, damage)
 		else:
