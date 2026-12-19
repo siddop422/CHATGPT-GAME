@@ -70,6 +70,7 @@ var remote_players: Dictionary = {}
 var network_address_input: LineEdit
 var network_feedback_label: Label
 var remote_player_positions: Dictionary = {}
+var remote_player_health: Dictionary = {}
 var remote_mobs: Dictionary = {}
 var _network_status := "Offline"
 var _network_sync_timer := 0.0
@@ -734,6 +735,7 @@ func disconnect_multiplayer() -> void:
 			mob.queue_free()
 	remote_players.clear()
 	remote_player_positions.clear()
+	remote_player_health.clear()
 	remote_mobs.clear()
 	_network_status = "Offline"
 	if playing:
@@ -764,7 +766,8 @@ func _on_peer_connected(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	_ensure_remote_avatar(peer_id)
-	remote_player_positions[peer_id] = Vector3.ZERO
+	remote_player_positions[peer_id] = player.global_position + Vector3(2, 0, 2)
+	remote_player_health[peer_id] = 100.0
 	# Tell the joining player about the host and everyone already connected.
 	rpc_id(peer_id, "_rpc_add_remote_player", 1)
 	for existing_id in multiplayer.get_peers():
@@ -809,6 +812,7 @@ func _send_world_snapshot(peer_id: int) -> void:
 		var batch: Array = rows.slice(first, mini(first + 128, rows.size()))
 		rpc_id(peer_id, "_rpc_world_snapshot_batch", batch)
 	rpc_id(peer_id, "_rpc_world_snapshot_done")
+	rpc_id(peer_id, "_rpc_set_join_spawn", player.global_position + Vector3(2, 0, 2))
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -843,20 +847,30 @@ func _rpc_world_snapshot_done() -> void:
 	_update_day_night()
 
 
+@rpc("authority", "call_remote", "reliable")
+func _rpc_set_join_spawn(spawn_position: Vector3) -> void:
+	world.prepare_initial_chunks(spawn_position, 1)
+	player.global_position = spawn_position
+	player.velocity = Vector3.ZERO
+	safe_spawn_position = spawn_position
+	player.health = 100.0
+
+
 @rpc("any_peer", "call_remote", "unreliable")
-func _rpc_submit_player_state(peer_id: int, position: Vector3, yaw: float, pitch: float) -> void:
+func _rpc_submit_player_state(peer_id: int, position: Vector3, yaw: float, pitch: float, health_value: float) -> void:
 	if not _network_session_active() or not multiplayer.is_server():
 		return
 	if multiplayer.get_remote_sender_id() != peer_id:
 		return
 	remote_player_positions[peer_id] = position
+	remote_player_health[peer_id] = clampf(health_value, 0.0, 100.0)
 	if remote_players.has(peer_id) and is_instance_valid(remote_players[peer_id]):
 		remote_players[peer_id].set_network_state(position, yaw)
-	rpc("_rpc_receive_player_state", peer_id, position, yaw, pitch)
+	rpc("_rpc_receive_player_state", peer_id, position, yaw, pitch, health_value)
 
 
 @rpc("authority", "call_remote", "unreliable")
-func _rpc_receive_player_state(peer_id: int, position: Vector3, yaw: float, _pitch: float) -> void:
+func _rpc_receive_player_state(peer_id: int, position: Vector3, yaw: float, _pitch: float, _health_value: float) -> void:
 	if peer_id == multiplayer.get_unique_id():
 		return
 	remote_player_positions[peer_id] = position
@@ -873,9 +887,9 @@ func _sync_multiplayer(delta: float) -> void:
 		_network_sync_timer = 0.0
 		if multiplayer.is_server():
 			remote_player_positions[1] = player.global_position
-			rpc("_rpc_receive_player_state", 1, player.global_position, player.rotation.y, player.camera.rotation.x)
+			rpc("_rpc_receive_player_state", 1, player.global_position, player.rotation.y, player.camera.rotation.x, player.health)
 		else:
-			rpc_id(1, "_rpc_submit_player_state", multiplayer.get_unique_id(), player.global_position, player.rotation.y, player.camera.rotation.x)
+			rpc_id(1, "_rpc_submit_player_state", multiplayer.get_unique_id(), player.global_position, player.rotation.y, player.camera.rotation.x, player.health)
 
 	if multiplayer.is_server():
 		_network_mob_timer += delta
@@ -959,6 +973,21 @@ func _rpc_request_world_block_change(position: Vector3i, block: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_apply_world_block_change(position: Vector3i, block: int) -> void:
 	world.set_block(position, block)
+
+
+func damage_remote_player(peer_id: int, amount: float) -> void:
+	if not _network_session_active() or not multiplayer.is_server():
+		return
+	if peer_id == 1:
+		player.take_damage(amount)
+	elif multiplayer.get_peers().has(peer_id):
+		remote_player_health[peer_id] = maxf(0.0, float(remote_player_health.get(peer_id, 100.0)) - amount)
+		rpc_id(peer_id, "_rpc_apply_player_damage", amount)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_apply_player_damage(amount: float) -> void:
+	player.take_damage(amount)
 
 
 func request_mob_damage(network_id: int, amount: float) -> void:
