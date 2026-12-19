@@ -1,0 +1,988 @@
+extends Node3D
+
+const PLAYER_SCRIPT = preload("res://scripts/player.gd")
+const MOB_SCRIPT = preload("res://scripts/mob.gd")
+const SAVE_PATH := "user://blockbound_world.cfg"
+
+var world: VoxelWorld
+var player: VoxelPlayer
+var sun: DirectionalLight3D
+var world_environment: WorldEnvironment
+var environment_resource: Environment
+var canvas: CanvasLayer
+var ui_root: Control
+var menu_root: Control
+var hud_root: Control
+var modal_root: Control
+var status_label: Label
+var crosshair_label: Label
+var hotbar_box: HBoxContainer
+var hotbar_buttons: Array[Button] = []
+var touch_root: Control
+var playing := false
+var ui_modal_open := false
+var selected_slot := 0
+var hotbar_items: Array[int] = [
+	VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND, VoxelWorld.LOG,
+	VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
+	VoxelWorld.WOOD_PICKAXE, VoxelWorld.GRASS
+]
+var inventory: Dictionary = {}
+var mobs: Array[Node] = []
+var health := 100.0
+var day_time := 0.24
+var day_length := 720.0
+var spawn_timer := 0.0
+var save_timer := 0.0
+var hud_timer := 0.0
+var seed_value := 481516
+var settings := {
+	"preset": 1,
+	"render_distance": 3,
+	"fov": 78.0,
+	"sensitivity": 0.0021,
+	"shadows": true,
+	"fullscreen": false,
+	"pixel_textures": true,
+	"vsync": true,
+	"gravity": 22.0,
+	"music_volume": 0.7
+}
+var waiting_rebind := ""
+var waiting_button: Button
+var settings_config := ConfigFile.new()
+
+const ACTIONS := {
+	"move_forward": ["Move forward", KEY_W],
+	"move_back": ["Move backward", KEY_S],
+	"move_left": ["Move left", KEY_A],
+	"move_right": ["Move right", KEY_D],
+	"jump": ["Jump", KEY_SPACE],
+	"sprint": ["Sprint", KEY_SHIFT],
+	"craft": ["Crafting", KEY_E],
+	"attack": ["Attack mob", KEY_F]
+}
+
+
+func _ready() -> void:
+	_setup_input_map()
+	_load_settings()
+	_load_saved_world()
+	_create_environment()
+	_create_world_and_player()
+	_build_ui()
+	_apply_settings()
+	_show_main_menu()
+	get_tree().auto_accept_quit = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_game()
+		get_tree().quit()
+
+
+func _input(event: InputEvent) -> void:
+	if waiting_rebind.is_empty():
+		if event.is_action_pressed("pause") and playing:
+			_toggle_pause()
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("craft") and playing and not ui_modal_open:
+			_open_crafting()
+			get_viewport().set_input_as_handled()
+		return
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key_event := event as InputEventKey
+		if key_event.keycode == KEY_ESCAPE:
+			waiting_rebind = ""
+			if is_instance_valid(waiting_button):
+				waiting_button.text = "Cancelled"
+		else:
+			_rebind_action(waiting_rebind, key_event)
+			if is_instance_valid(waiting_button):
+				waiting_button.text = _key_name(key_event)
+			waiting_rebind = ""
+		get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	if not playing:
+		return
+	day_time = fposmod(day_time + delta / day_length, 1.0)
+	_update_day_night()
+	spawn_timer -= delta
+	if spawn_timer <= 0.0:
+		_spawn_nearby_mob()
+		spawn_timer = 7.5
+	save_timer += delta
+	if save_timer >= 60.0:
+		save_timer = 0.0
+		save_game()
+	hud_timer -= delta
+	if hud_timer <= 0.0:
+		hud_timer = 0.2
+		_update_hud()
+
+
+func _setup_input_map() -> void:
+	_add_key_action("move_forward", KEY_W)
+	_add_key_action("move_back", KEY_S)
+	_add_key_action("move_left", KEY_A)
+	_add_key_action("move_right", KEY_D)
+	_add_key_action("jump", KEY_SPACE)
+	_add_key_action("sprint", KEY_SHIFT)
+	_add_key_action("craft", KEY_E)
+	_add_key_action("attack", KEY_F)
+	_add_key_action("pause", KEY_ESCAPE)
+	_add_key_action("slot_1", KEY_1)
+	_add_key_action("slot_2", KEY_2)
+	_add_key_action("slot_3", KEY_3)
+	_add_key_action("slot_4", KEY_4)
+	_add_key_action("slot_5", KEY_5)
+	_add_key_action("slot_6", KEY_6)
+	_add_key_action("slot_7", KEY_7)
+	_add_key_action("slot_8", KEY_8)
+	_add_key_action("slot_9", KEY_9)
+	_add_mouse_action("mine", MOUSE_BUTTON_LEFT)
+	_add_mouse_action("place", MOUSE_BUTTON_RIGHT)
+	for action in ACTIONS.keys():
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+
+
+func _add_key_action(action: String, key: Key) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	if not InputMap.action_has_event(action, event):
+		InputMap.action_add_event(action, event)
+
+
+func _add_mouse_action(action: String, button: MouseButton) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	if not InputMap.action_has_event(action, event):
+		InputMap.action_add_event(action, event)
+
+
+func _rebind_action(action: String, event: InputEventKey) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	InputMap.action_erase_events(action)
+	var duplicate := event.duplicate() as InputEventKey
+	duplicate.physical_keycode = event.physical_keycode
+	duplicate.keycode = event.keycode
+	InputMap.action_add_event(action, duplicate)
+	settings_config.set_value("controls", action, int(duplicate.physical_keycode))
+	settings_config.save(SAVE_PATH)
+
+
+func _load_saved_world() -> void:
+	var config := ConfigFile.new()
+	if config.load(SAVE_PATH) != OK:
+		inventory = {
+			VoxelWorld.DIRT: 24, VoxelWorld.STONE: 16, VoxelWorld.SAND: 8,
+			VoxelWorld.LOG: 6, VoxelWorld.LEAVES: 0, VoxelWorld.PLANKS: 0,
+			VoxelWorld.CRAFTING_TABLE: 0, VoxelWorld.WOOD_PICKAXE: 0,
+			VoxelWorld.STICK: 0, VoxelWorld.COAL: 0, VoxelWorld.IRON_INGOT: 0,
+			VoxelWorld.RAW_MEAT: 0, VoxelWorld.WOOL: 0
+		}
+		return
+	seed_value = int(config.get_value("world", "seed", seed_value))
+	day_time = float(config.get_value("world", "day_time", day_time))
+	for row in config.get_value("world", "edits", []):
+		if row is Array and row.size() == 4:
+			# Edits are imported after the world node is created.
+			_saved_edits.append(row)
+	var counts: Array = config.get_value("player", "inventory", [])
+	if counts.size() > 0:
+		for id in range(counts.size()):
+			inventory[id] = int(counts[id])
+	else:
+		inventory = {VoxelWorld.DIRT: 24, VoxelWorld.STONE: 16, VoxelWorld.LOG: 6}
+	_saved_player_position = config.get_value("player", "position", Vector3(0, 30, 0))
+	health = float(config.get_value("player", "health", 100.0))
+	_load_control_bindings(config)
+
+
+var _saved_edits: Array = []
+var _saved_player_position := Vector3(0, 30, 0)
+
+
+func _load_control_bindings(config: ConfigFile) -> void:
+	for action in ACTIONS.keys():
+		var keycode := int(config.get_value("controls", action, ACTIONS[action][1]))
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		InputMap.action_erase_events(action)
+		var event := InputEventKey.new()
+		event.physical_keycode = keycode
+		InputMap.action_add_event(action, event)
+
+
+func _load_settings() -> void:
+	settings_config.load(SAVE_PATH)
+	for key in settings.keys():
+		settings[key] = settings_config.get_value("settings", key, settings[key])
+
+
+func _create_environment() -> void:
+	world_environment = WorldEnvironment.new()
+	environment_resource = Environment.new()
+	environment_resource.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.15, 0.35, 0.68)
+	sky_material.sky_horizon_color = Color(0.62, 0.77, 0.91)
+	sky_material.ground_bottom_color = Color(0.12, 0.16, 0.12)
+	sky_material.ground_horizon_color = Color(0.58, 0.65, 0.68)
+	sky.sky_material = sky_material
+	environment_resource.sky = sky
+	environment_resource.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment_resource.ambient_light_color = Color(0.68, 0.75, 0.82)
+	environment_resource.ambient_light_energy = 0.8
+	environment_resource.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment_resource.fog_enabled = true
+	environment_resource.fog_light_color = Color(0.64, 0.76, 0.84)
+	environment_resource.fog_density = 0.006
+	world_environment.environment = environment_resource
+	add_child(world_environment)
+
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun and Moon"
+	sun.rotation_degrees = Vector3(-48, -30, 0)
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 70.0
+	add_child(sun)
+
+
+func _create_world_and_player() -> void:
+	world = VoxelWorld.new()
+	world.name = "Infinite Voxel World"
+	add_child(world)
+
+	player = PLAYER_SCRIPT.new() as VoxelPlayer
+	player.name = "Player"
+	add_child(player)
+	player.setup(self, world)
+	player.global_position = Vector3(0.5, 32.0, 0.5)
+	world.configure(player, seed_value, int(settings.render_distance))
+	world.import_edits(_saved_edits)
+	var saved_position: Vector3 = _saved_player_position
+	if saved_position.y > 0.0 and saved_position.y < VoxelWorld.WORLD_HEIGHT + 10:
+		player.global_position = saved_position
+	player.health = health
+
+
+func _build_ui() -> void:
+	canvas = CanvasLayer.new()
+	canvas.layer = 10
+	add_child(canvas)
+	ui_root = Control.new()
+	ui_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(ui_root)
+	_build_hud()
+	_build_touch_controls()
+
+
+func _build_hud() -> void:
+	hud_root = Control.new()
+	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_root.add_child(hud_root)
+
+	status_label = Label.new()
+	status_label.position = Vector2(18, 16)
+	status_label.add_theme_font_size_override("font_size", 17)
+	status_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	status_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	status_label.add_theme_constant_override("shadow_offset_x", 2)
+	status_label.add_theme_constant_override("shadow_offset_y", 2)
+	hud_root.add_child(status_label)
+
+	crosshair_label = Label.new()
+	crosshair_label.text = "+"
+	crosshair_label.add_theme_font_size_override("font_size", 26)
+	crosshair_label.add_theme_color_override("font_color", Color.WHITE)
+	crosshair_label.set_anchors_preset(Control.PRESET_CENTER)
+	crosshair_label.position = Vector2(-7, -18)
+	hud_root.add_child(crosshair_label)
+
+	var hotbar_center := CenterContainer.new()
+	hotbar_center.anchor_left = 0.0
+	hotbar_center.anchor_right = 1.0
+	hotbar_center.anchor_top = 1.0
+	hotbar_center.anchor_bottom = 1.0
+	hotbar_center.offset_top = -92
+	hotbar_center.offset_bottom = -13
+	hud_root.add_child(hotbar_center)
+	hotbar_box = HBoxContainer.new()
+	hotbar_box.add_theme_constant_override("separation", 5)
+	hotbar_center.add_child(hotbar_box)
+	for slot in range(9):
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(72, 70)
+		button.add_theme_font_size_override("font_size", 12)
+		button.pressed.connect(_select_slot.bind(slot))
+		hotbar_box.add_child(button)
+		hotbar_buttons.append(button)
+	_update_hotbar()
+
+
+func _build_touch_controls() -> void:
+	touch_root = Control.new()
+	touch_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(touch_root)
+	if not OS.has_feature("android") and not OS.has_feature("ios"):
+		touch_root.visible = false
+		return
+	touch_root.visible = true
+
+	var left_anchor := Control.new()
+	left_anchor.anchor_left = 0.03
+	left_anchor.anchor_top = 0.62
+	left_anchor.anchor_right = 0.32
+	left_anchor.anchor_bottom = 0.97
+	touch_root.add_child(left_anchor)
+	_make_touch_hold(left_anchor, "▲", "move_forward", Vector2(58, 0))
+	_make_touch_hold(left_anchor, "◀", "move_left", Vector2(0, 62))
+	_make_touch_hold(left_anchor, "▼", "move_back", Vector2(58, 62))
+	_make_touch_hold(left_anchor, "▶", "move_right", Vector2(116, 62))
+
+	var right_anchor := Control.new()
+	right_anchor.anchor_left = 0.70
+	right_anchor.anchor_top = 0.62
+	right_anchor.anchor_right = 0.98
+	right_anchor.anchor_bottom = 0.98
+	touch_root.add_child(right_anchor)
+	_make_touch_press(right_anchor, "MINE", func(): player.mine_target(), Vector2(0, 0))
+	_make_touch_press(right_anchor, "PLACE", func(): player.place_target(), Vector2(94, 0))
+	_make_touch_press(right_anchor, "JUMP", func(): Input.action_press("jump"), Vector2(0, 66), func(): Input.action_release("jump"))
+	_make_touch_press(right_anchor, "CRAFT", _open_crafting, Vector2(94, 66))
+	_make_touch_press(right_anchor, "HIT", func(): player.attack_target(), Vector2(47, 132))
+
+
+func _make_touch_hold(parent: Control, caption: String, action: String, pos: Vector2) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.position = pos
+	button.custom_minimum_size = Vector2(54, 54)
+	button.modulate = Color(1, 1, 1, 0.74)
+	button.button_down.connect(func(): Input.action_press(action))
+	button.button_up.connect(func(): Input.action_release(action))
+	parent.add_child(button)
+
+
+func _make_touch_press(
+	parent: Control,
+	caption: String,
+	callback: Callable,
+	pos: Vector2,
+	release_callback: Callable = Callable()
+) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.position = pos
+	button.custom_minimum_size = Vector2(86, 58)
+	button.modulate = Color(1, 1, 1, 0.82)
+	button.add_theme_font_size_override("font_size", 13)
+	if release_callback.is_valid():
+		button.button_down.connect(release_callback)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+
+
+func _panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.055, 0.075, 0.085, 0.96)
+	style.border_color = Color(0.42, 0.56, 0.40, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 22
+	style.content_margin_right = 22
+	style.content_margin_top = 18
+	style.content_margin_bottom = 18
+	return style
+
+
+func _button_style(color: Color = Color(0.16, 0.30, 0.20)) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = color.lightened(0.32)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 9
+	style.content_margin_bottom = 9
+	return style
+
+
+func _new_button(caption: String, callback: Callable, min_size := Vector2(250, 42)) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = min_size
+	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_stylebox_override("normal", _button_style())
+	button.add_theme_stylebox_override("hover", _button_style(Color(0.23, 0.39, 0.25)))
+	button.add_theme_stylebox_override("pressed", _button_style(Color(0.10, 0.19, 0.14)))
+	button.pressed.connect(callback)
+	return button
+
+
+func _show_center_panel(title_text: String) -> VBoxContainer:
+	_close_modal()
+	ui_modal_open = true
+	if player != null:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	modal_root = Control.new()
+	modal_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_root.add_child(modal_root)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.50)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_root.add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_root.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	panel.custom_minimum_size = Vector2(480, 0)
+	center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
+	var title := Label.new()
+	title.text = title_text
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 27)
+	title.add_theme_color_override("font_color", Color(0.78, 0.92, 0.69))
+	column.add_child(title)
+	return column
+
+
+func _show_main_menu() -> void:
+	playing = false
+	ui_modal_open = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu_root = Control.new()
+	menu_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui_root.add_child(menu_root)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.025, 0.045, 0.055, 0.88)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_root.add_child(backdrop)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_root.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	panel.custom_minimum_size = Vector2(470, 430)
+	center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 13)
+	panel.add_child(column)
+	var title := Label.new()
+	title.text = "BLOCKBOUND"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 38)
+	title.add_theme_color_override("font_color", Color(0.78, 0.94, 0.66))
+	column.add_child(title)
+	var subtitle := Label.new()
+	subtitle.text = "INFINITE WORLDS  •  VOXEL SURVIVAL"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 13)
+	subtitle.add_theme_color_override("font_color", Color(0.77, 0.83, 0.84))
+	column.add_child(subtitle)
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 13
+	column.add_child(spacer)
+	column.add_child(_new_button("PLAY WORLD", _start_game))
+	column.add_child(_new_button("SETTINGS", _open_settings))
+	column.add_child(_new_button("SAVE WORLD", save_game))
+	column.add_child(_new_button("QUIT", func(): save_game(); get_tree().quit()))
+	var footer := Label.new()
+	footer.text = "WASD move   •   Mouse look   •   E craft   •   F attack"
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.add_theme_color_override("font_color", Color(0.68, 0.74, 0.73))
+	column.add_child(footer)
+
+
+func _start_game() -> void:
+	if is_instance_valid(menu_root):
+		menu_root.queue_free()
+	playing = true
+	ui_modal_open = false
+	hud_root.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if not OS.has_feature("android") else Input.MOUSE_MODE_VISIBLE
+	_update_hud()
+
+
+func _toggle_pause() -> void:
+	if ui_modal_open:
+		_close_modal()
+		return
+	_show_pause_menu()
+
+
+func _show_pause_menu() -> void:
+	var column := _show_center_panel("PAUSED")
+	column.add_child(_new_button("RESUME", func(): _close_modal()))
+	column.add_child(_new_button("SETTINGS", _open_settings))
+	column.add_child(_new_button("SAVE WORLD", save_game))
+	column.add_child(_new_button("RETURN TO TITLE", func():
+		save_game()
+		_close_modal()
+		_show_main_menu()
+	))
+	column.add_child(_new_button("QUIT GAME", func(): save_game(); get_tree().quit()))
+
+
+func _open_settings() -> void:
+	var column := _show_center_panel("GAME SETTINGS")
+	var preset_label := Label.new()
+	preset_label.text = "Graphics preset"
+	column.add_child(preset_label)
+	var preset := OptionButton.new()
+	preset.add_item("Low / Performance", 0)
+	preset.add_item("Balanced", 1)
+	preset.add_item("High", 2)
+	preset.add_item("Ultra", 3)
+	preset.select(int(settings.preset))
+	preset.item_selected.connect(_set_graphics_preset)
+	column.add_child(preset)
+
+	_add_slider(column, "Chunk render distance", 2, 6, float(settings.render_distance), 1, func(value: float):
+		settings.render_distance = int(value)
+		world.render_distance = int(value)
+		_save_settings()
+	)
+	_add_slider(column, "Field of view", 65, 105, float(settings.fov), 1, func(value: float):
+		settings.fov = value
+		player.set_fov(value)
+		_save_settings()
+	)
+	_add_slider(column, "Mouse / touch sensitivity", 0.0008, 0.006, float(settings.sensitivity), 0.0001, func(value: float):
+		settings.sensitivity = value
+		player.look_sensitivity = value
+		_save_settings()
+	)
+	_add_slider(column, "Gravity / fall physics", 12, 32, float(settings.gravity), 1, func(value: float):
+		settings.gravity = value
+		player.gravity_strength = value
+		_save_settings()
+	)
+	var shadows := CheckButton.new()
+	shadows.text = "Dynamic shadows"
+	shadows.button_pressed = bool(settings.shadows)
+	shadows.toggled.connect(func(value: bool):
+		settings.shadows = value
+		sun.shadow_enabled = value
+		_save_settings()
+	)
+	column.add_child(shadows)
+	var pixel := CheckButton.new()
+	pixel.text = "Crisp pixel textures (nearest filtering)"
+	pixel.button_pressed = bool(settings.pixel_textures)
+	pixel.toggled.connect(func(value: bool):
+		settings.pixel_textures = value
+		world.solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST if value else BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		_save_settings()
+	)
+	column.add_child(pixel)
+	var fullscreen := CheckButton.new()
+	fullscreen.text = "Fullscreen"
+	fullscreen.button_pressed = bool(settings.fullscreen)
+	fullscreen.toggled.connect(func(value: bool):
+		settings.fullscreen = value
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if value else DisplayServer.WINDOW_MODE_WINDOWED)
+		_save_settings()
+	)
+	column.add_child(fullscreen)
+	var vsync := CheckButton.new()
+	vsync.text = "Vertical sync"
+	vsync.button_pressed = bool(settings.vsync)
+	vsync.toggled.connect(func(value: bool):
+		settings.vsync = value
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if value else DisplayServer.VSYNC_DISABLED)
+		_save_settings()
+	)
+	column.add_child(vsync)
+	column.add_child(_new_button("CUSTOMIZE CONTROLS", _open_controls))
+	column.add_child(_new_button("BACK", func(): _close_modal()))
+
+
+func _add_slider(
+	parent: VBoxContainer,
+	caption: String,
+	min_value: float,
+	max_value: float,
+	start_value: float,
+	step: float,
+	callback: Callable
+) -> void:
+	var row := VBoxContainer.new()
+	var label := Label.new()
+	label.text = "%s: %s" % [caption, str(snappedf(start_value, step))]
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.value = start_value
+	slider.custom_minimum_size.x = 390
+	slider.value_changed.connect(func(value: float):
+		label.text = "%s: %s" % [caption, str(snappedf(value, step))]
+		callback.call(value)
+	)
+	row.add_child(slider)
+	parent.add_child(row)
+
+
+func _set_graphics_preset(index: int) -> void:
+	settings.preset = index
+	match index:
+		0:
+			settings.render_distance = 2
+			settings.shadows = false
+			settings.vsync = false
+		1:
+			settings.render_distance = 3
+			settings.shadows = true
+			settings.vsync = true
+		2:
+			settings.render_distance = 4
+			settings.shadows = true
+			settings.vsync = true
+		3:
+			settings.render_distance = 6
+			settings.shadows = true
+			settings.vsync = true
+	_apply_settings()
+	_save_settings()
+
+
+func _open_controls() -> void:
+	var column := _show_center_panel("CUSTOMIZE CONTROLS")
+	for action in ACTIONS.keys():
+		var row := HBoxContainer.new()
+		var caption := Label.new()
+		caption.text = ACTIONS[action][0]
+		caption.custom_minimum_size.x = 190
+		row.add_child(caption)
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(170, 38)
+		button.text = _action_key_name(action)
+		button.pressed.connect(_begin_rebind.bind(action, button))
+		row.add_child(button)
+		column.add_child(row)
+	column.add_child(_new_button("RESTORE DEFAULTS", _restore_controls))
+	column.add_child(_new_button("BACK TO SETTINGS", _open_settings))
+	var help := Label.new()
+	help.text = "Select an action, then press a key. Esc cancels."
+	column.add_child(help)
+
+
+func _begin_rebind(action: String, button: Button) -> void:
+	waiting_rebind = action
+	waiting_button = button
+	button.text = "Press any key..."
+
+
+func _restore_controls() -> void:
+	for action in ACTIONS.keys():
+		var event := InputEventKey.new()
+		event.physical_keycode = ACTIONS[action][1]
+		InputMap.action_erase_events(action)
+		InputMap.action_add_event(action, event)
+		settings_config.set_value("controls", action, int(event.physical_keycode))
+	settings_config.save(SAVE_PATH)
+	_open_controls()
+
+
+func _action_key_name(action: String) -> String:
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			return _key_name(event)
+	return "Unbound"
+
+
+func _key_name(event: InputEventKey) -> String:
+	if event.physical_keycode != KEY_NONE:
+		return OS.get_keycode_string(event.physical_keycode)
+	return OS.get_keycode_string(event.keycode)
+
+
+func _open_crafting() -> void:
+	if ui_modal_open or not playing:
+		return
+	var column := _show_center_panel("CRAFTING & INVENTORY")
+	var inventory_label := Label.new()
+	inventory_label.text = _inventory_summary()
+	column.add_child(inventory_label)
+	var recipes := [
+		["4 Wooden Planks", "1 Log", "planks"],
+		["4 Sticks", "2 Planks", "sticks"],
+		["Wooden Pickaxe", "3 Planks + 2 Sticks", "pickaxe"],
+		["Crafting Table", "4 Planks", "table"],
+		["Furnace", "8 Stone + 4 Planks", "furnace"]
+	]
+	for recipe in recipes:
+		var line: String = recipe[0] + "  —  " + recipe[1]
+		column.add_child(_new_button(line, _craft_recipe.bind(recipe[2]), Vector2(390, 42)))
+	column.add_child(_new_button("CLOSE", func(): _close_modal()))
+
+
+func _craft_recipe(recipe: String) -> void:
+	match recipe:
+		"planks":
+			if get_item_count(VoxelWorld.LOG) >= 1:
+				add_item(VoxelWorld.LOG, -1)
+				add_item(VoxelWorld.PLANKS, 4)
+		"sticks":
+			if get_item_count(VoxelWorld.PLANKS) >= 2:
+				add_item(VoxelWorld.PLANKS, -2)
+				add_item(VoxelWorld.STICK, 4)
+		"pickaxe":
+			if get_item_count(VoxelWorld.PLANKS) >= 3 and get_item_count(VoxelWorld.STICK) >= 2:
+				add_item(VoxelWorld.PLANKS, -3)
+				add_item(VoxelWorld.STICK, -2)
+				add_item(VoxelWorld.WOOD_PICKAXE, 1)
+		"table":
+			if get_item_count(VoxelWorld.PLANKS) >= 4:
+				add_item(VoxelWorld.PLANKS, -4)
+				add_item(VoxelWorld.CRAFTING_TABLE, 1)
+		"furnace":
+			if get_item_count(VoxelWorld.STONE) >= 8 and get_item_count(VoxelWorld.PLANKS) >= 4:
+				add_item(VoxelWorld.STONE, -8)
+				add_item(VoxelWorld.PLANKS, -4)
+				add_item(VoxelWorld.CRAFTING_TABLE, 1)
+	_save_inventory()
+	_open_crafting()
+
+
+func _inventory_summary() -> String:
+	var parts: Array[String] = []
+	for id in [VoxelWorld.LOG, VoxelWorld.PLANKS, VoxelWorld.STICK, VoxelWorld.STONE, VoxelWorld.COAL, VoxelWorld.IRON_INGOT]:
+		parts.append("%s: %d" % [_item_name(id), get_item_count(id)])
+	return "     ".join(parts)
+
+
+func _close_modal() -> void:
+	if is_instance_valid(modal_root):
+		modal_root.queue_free()
+	modal_root = null
+	waiting_rebind = ""
+	ui_modal_open = false
+	if playing and not OS.has_feature("android"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif playing:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _select_slot(slot: int) -> void:
+	selected_slot = clampi(slot, 0, 8)
+	_update_hotbar()
+
+
+func _update_hotbar() -> void:
+	for index in range(hotbar_buttons.size()):
+		var item: int = hotbar_items[index]
+		var count := get_item_count(item)
+		hotbar_buttons[index].text = "%d\n%s\n%d" % [index + 1, _item_name(item), count]
+		hotbar_buttons[index].modulate = Color(0.70, 1.0, 0.68) if index == selected_slot else Color.WHITE
+
+
+func _update_hud() -> void:
+	if status_label == null:
+		return
+	var phase := "NIGHT" if _is_night() else "DAY"
+	var position := player.global_position
+	status_label.text = "BLOCKBOUND   |   %s   |   HP %d   |   X %d  Z %d   |   MOBS %d" % [
+		phase, roundi(player.health), roundi(position.x), roundi(position.z), mobs.size()
+	]
+	_update_hotbar()
+
+
+func _unhandled_key_input(_event: InputEvent) -> void:
+	for slot in range(9):
+		if Input.is_action_just_pressed("slot_%d" % (slot + 1)):
+			_select_slot(slot)
+
+
+func get_selected_item() -> int:
+	return hotbar_items[selected_slot]
+
+
+func get_item_count(item: int) -> int:
+	return int(inventory.get(item, 0))
+
+
+func add_item(item: int, amount: int) -> void:
+	inventory[item] = maxi(0, get_item_count(item) + amount)
+	_update_hotbar()
+
+
+func is_placeable(item: int) -> bool:
+	return item in [
+		VoxelWorld.GRASS, VoxelWorld.DIRT, VoxelWorld.STONE, VoxelWorld.SAND,
+		VoxelWorld.LOG, VoxelWorld.LEAVES, VoxelWorld.PLANKS, VoxelWorld.CRAFTING_TABLE,
+		VoxelWorld.SNOW
+	]
+
+
+func _item_name(item: int) -> String:
+	match item:
+		VoxelWorld.GRASS: return "Grass"
+		VoxelWorld.DIRT: return "Dirt"
+		VoxelWorld.STONE: return "Stone"
+		VoxelWorld.SAND: return "Sand"
+		VoxelWorld.LOG: return "Log"
+		VoxelWorld.LEAVES: return "Leaves"
+		VoxelWorld.PLANKS: return "Planks"
+		VoxelWorld.CRAFTING_TABLE: return "Table"
+		VoxelWorld.COAL_ORE: return "Coal Ore"
+		VoxelWorld.IRON_ORE: return "Iron Ore"
+		VoxelWorld.SNOW: return "Snow"
+		VoxelWorld.STICK: return "Sticks"
+		VoxelWorld.WOOD_PICKAXE: return "Wood Pick"
+		VoxelWorld.COAL: return "Coal"
+		VoxelWorld.IRON_INGOT: return "Iron"
+		VoxelWorld.RAW_MEAT: return "Meat"
+		VoxelWorld.WOOL: return "Wool"
+		_: return "Empty"
+
+
+func _save_inventory() -> void:
+	var values: Array[int] = []
+	for id in range(VoxelWorld.IRON_INGOT + 1):
+		values.append(get_item_count(id))
+	settings_config.set_value("player", "inventory", values)
+	settings_config.save(SAVE_PATH)
+
+
+func save_game() -> void:
+	if world == null or player == null:
+		return
+	var config := ConfigFile.new()
+	config.set_value("world", "seed", seed_value)
+	config.set_value("world", "day_time", day_time)
+	config.set_value("world", "edits", world.export_edits())
+	config.set_value("player", "position", player.global_position)
+	config.set_value("player", "health", player.health)
+	var values: Array[int] = []
+	for id in range(VoxelWorld.IRON_INGOT + 1):
+		values.append(get_item_count(id))
+	config.set_value("player", "inventory", values)
+	for key in settings.keys():
+		config.set_value("settings", key, settings[key])
+	for action in ACTIONS.keys():
+		for event in InputMap.action_get_events(action):
+			if event is InputEventKey:
+				config.set_value("controls", action, int(event.physical_keycode))
+				break
+	var result := config.save(SAVE_PATH)
+	if result != OK:
+		push_warning("Could not save world: %s" % error_string(result))
+
+
+func _save_settings() -> void:
+	for key in settings.keys():
+		settings_config.set_value("settings", key, settings[key])
+	settings_config.save(SAVE_PATH)
+
+
+func _apply_settings() -> void:
+	if world != null:
+		world.render_distance = int(settings.render_distance)
+		world.solid_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST if settings.pixel_textures else BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	if player != null:
+		player.set_fov(float(settings.fov))
+		player.look_sensitivity = float(settings.sensitivity)
+		player.gravity_strength = float(settings.gravity)
+	if sun != null:
+		sun.shadow_enabled = bool(settings.shadows)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if settings.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if get_viewport() != null:
+		get_viewport().msaa_3d = Viewport.MSAA_2X if int(settings.preset) >= 2 else Viewport.MSAA_DISABLED
+
+
+func _update_day_night() -> void:
+	var angle := day_time * TAU - PI * 0.5
+	sun.rotation.x = angle
+	sun.light_energy = clampf(sin(angle) * 1.15 + 0.12, 0.06, 1.25)
+	sun.light_color = Color(1.0, 0.79, 0.57) if _is_night() else Color(1.0, 0.95, 0.83)
+	var night := _is_night()
+	environment_resource.ambient_light_energy = 0.22 if night else 0.8
+	environment_resource.fog_light_color = Color(0.12, 0.16, 0.23) if night else Color(0.64, 0.76, 0.84)
+
+
+func _is_night() -> bool:
+	return day_time < 0.23 or day_time > 0.77
+
+
+func _spawn_nearby_mob() -> void:
+	if mobs.size() >= 18 or player == null:
+		return
+	var night := _is_night()
+	var kind := VoxelMob.MobKind.ZOMBIE if night and randf() < 0.55 else (
+		VoxelMob.MobKind.PIG if randf() < 0.45 else VoxelMob.MobKind.SHEEP
+	)
+	if night and randf() < 0.18:
+		kind = VoxelMob.MobKind.CAVE_CRAWLER
+	var angle := randf() * TAU
+	var distance := randf_range(18.0, 34.0)
+	var x := roundi(player.global_position.x + cos(angle) * distance)
+	var z := roundi(player.global_position.z + sin(angle) * distance)
+	var surface := world.get_surface_height(x, z)
+	if surface <= VoxelWorld.SEA_LEVEL + 1:
+		return
+	var mob := MOB_SCRIPT.new() as VoxelMob
+	mob.position = Vector3(x + 0.5, surface + 1.1, z + 0.5)
+	add_child(mob)
+	mob.setup(self, kind, player)
+	mobs.append(mob)
+	mob.tree_exited.connect(func(): mobs.erase(mob))
+
+
+func mob_died(mob: Node, kind: int) -> void:
+	if kind == VoxelMob.MobKind.SHEEP:
+		add_item(VoxelWorld.WOOL, 1)
+	elif kind == VoxelMob.MobKind.PIG:
+		add_item(VoxelWorld.RAW_MEAT, 2)
+	else:
+		add_item(VoxelWorld.COAL, 1)
+
+
+func player_died() -> void:
+	playing = false
+	var column := _show_center_panel("YOU WERE KNOCKED OUT")
+	column.add_child(Label.new())
+	column.add_child(_new_button("RESPAWN", _respawn))
+	column.add_child(_new_button("SAVE WORLD", save_game))
+	column.add_child(_new_button("RETURN TO TITLE", func(): _close_modal(); _show_main_menu()))
+
+
+func _respawn() -> void:
+	player.health = 100.0
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(0.5, world.get_surface_height(0, 0) + 3.0, 0.5)
+	_close_modal()
+	playing = true
+
+
+func take_damage(amount: float) -> void:
+	player.take_damage(amount)
+
+
+func _notification_ready() -> void:
+	pass
