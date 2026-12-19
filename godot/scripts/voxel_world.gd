@@ -27,6 +27,7 @@ const COAL := 16
 const RAW_MEAT := 17
 const WOOL := 18
 const IRON_INGOT := 19
+const FURNACE := 20
 
 const FACE_NORMALS := [
 	Vector3.UP, Vector3.DOWN, Vector3(0, 0, -1),
@@ -53,6 +54,8 @@ var chunks: Dictionary = {}
 var pending_chunks: Array[Vector2i] = []
 var edits: Dictionary = {}
 var last_center := Vector2i(999999, 999999)
+var fluid_timer := 0.0
+var fluid_frontier: Array[Vector3i] = []
 
 var height_noise := FastNoiseLite.new()
 var detail_noise := FastNoiseLite.new()
@@ -95,6 +98,10 @@ func _process(_delta: float) -> void:
 			_build_chunk(coord)
 			budget -= 1
 	_unload_distant(center)
+	fluid_timer += _delta
+	if fluid_timer >= 0.22:
+		fluid_timer = 0.0
+		_step_water_flow()
 
 
 func _configure_noise() -> void:
@@ -245,6 +252,15 @@ func _build_chunk(coord: Vector2i) -> void:
 
 	chunks[coord] = {"root": root, "blocks": blocks}
 	chunk_built.emit(coord)
+	if fluid_frontier.size() < 256:
+		for x in range(1, CHUNK_SIZE + 1, 4):
+			for z in range(1, CHUNK_SIZE + 1, 4):
+				var wx := coord.x * CHUNK_SIZE + x - 1
+				var wz := coord.y * CHUNK_SIZE + z - 1
+				if get_surface_height(wx, wz) < SEA_LEVEL:
+					var source := Vector3i(wx, SEA_LEVEL, wz)
+					if get_block_at(source) == WATER and not fluid_frontier.has(source):
+						fluid_frontier.append(source)
 
 
 func _generate_chunk_blocks(coord: Vector2i) -> PackedByteArray:
@@ -398,7 +414,7 @@ func get_block_at(position: Vector3i) -> int:
 func set_block(position: Vector3i, block: int) -> bool:
 	if position.y <= 0 or position.y >= WORLD_HEIGHT:
 		return false
-	if block < AIR or block > SNOW:
+	if block < AIR or block > FURNACE:
 		return false
 	var natural := _natural_block(position.x, position.y, position.z)
 	if block == natural:
@@ -419,6 +435,11 @@ func set_block(position: Vector3i, block: int) -> bool:
 	for coord in rebuild:
 		if chunks.has(coord):
 			_rebuild_chunk(coord)
+	if block == AIR:
+		for direction in [Vector3i(0,1,0), Vector3i(0,-1,0), Vector3i(-1,0,0), Vector3i(1,0,0), Vector3i(0,0,1), Vector3i(0,0,-1)]:
+			var neighbor := position + direction
+			if get_block_at(neighbor) == WATER and not fluid_frontier.has(neighbor):
+				fluid_frontier.append(neighbor)
 	return true
 
 
@@ -449,6 +470,7 @@ func _atlas_tile(block: int, face: int) -> int:
 		IRON_ORE: return 11
 		SNOW: return 12
 		BEDROCK: return 13
+		FURNACE: return 15
 		_: return 3
 
 
@@ -589,6 +611,55 @@ func _hash2(x: int, z: int) -> int:
 func _hash3(x: int, y: int, z: int) -> int:
 	return _hash2(x + y * 719, z - y * 313)
 
+
+func force_refresh() -> void:
+	last_center = Vector2i(999999, 999999)
+	_queue_chunks(true)
+
+
+func _step_water_flow() -> void:
+	if fluid_frontier.is_empty():
+		return
+	var changed_chunks: Dictionary = {}
+	var steps := mini(5, fluid_frontier.size())
+	for _step in range(steps):
+		var source: Vector3i = fluid_frontier.pop_front()
+		if get_block_at(source) != WATER:
+			continue
+		var below := source + Vector3i(0, -1, 0)
+		if below.y > 0 and get_block_at(below) == AIR:
+			_write_fluid(below, changed_chunks)
+			if not fluid_frontier.has(below):
+				fluid_frontier.append(below)
+			continue
+		var directions: Array[Vector3i] = [
+			Vector3i(-1, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)
+		]
+		directions.shuffle()
+		for direction in directions:
+			var side := source + direction
+			if side.y <= SEA_LEVEL and side.y > 0 and get_block_at(side) == AIR:
+				if _hash2(side.x, side.z) % 100 < 42:
+					_write_fluid(side, changed_chunks)
+					if not fluid_frontier.has(side):
+						fluid_frontier.append(side)
+					break
+	for coord in changed_chunks.keys():
+		if chunks.has(coord):
+			_rebuild_chunk(coord)
+
+
+func _write_fluid(position: Vector3i, changed_chunks: Dictionary) -> void:
+	var natural := _natural_block(position.x, position.y, position.z)
+	if natural == WATER:
+		edits.erase(position)
+	else:
+		edits[position] = WATER
+	var coord := Vector2i(
+		floori(float(position.x) / CHUNK_SIZE),
+		floori(float(position.z) / CHUNK_SIZE)
+	)
+	changed_chunks[coord] = true
 
 func export_edits() -> Array:
 	var rows: Array = []
