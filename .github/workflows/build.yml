@@ -38,6 +38,16 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
 
+      - name: Download UPX 5.3.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/upx"
+          curl -fsSL --retry 3 "https://github.com/upx/upx/releases/download/v5.3.1/upx-5.3.1-amd64_linux.tar.xz" -o "$HOME/upx/upx.tar.xz"
+          tar -xJf "$HOME/upx/upx.tar.xz" -C "$HOME/upx" --strip-components=1
+          chmod +x "$HOME/upx/upx"
+          echo "$HOME/upx" >> "$GITHUB_PATH"
+
       - name: Download Godot 4.8 stable
         shell: bash
         run: |
@@ -55,7 +65,7 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz" -o "$HOME/godot/templates.tpz"
           TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.8.stable"
           unzip -p "$HOME/godot/templates.tpz" templates/windows_release_x86_64.exe > "$TEMPLATE_DIR/windows_release_x86_64.exe"
-          unzip -p "$HOME/godot/templates.tpz" templates/android_debug.apk > "$TEMPLATE_DIR/android_debug.apk"
+          unzip -p "$HOME/godot/templates.tpz" templates/android_release.apk > "$TEMPLATE_DIR/android_release.apk"
           printf "4.8.stable\n" > "$TEMPLATE_DIR/version.txt"
 
       - name: Configure Android paths for Godot
@@ -69,10 +79,10 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
-          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" || true
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          keytool -genkeypair -v -keystore "$HOME/.android/blockbound-test.keystore" -storepass android -alias blockbound -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=BLOCKBOUND Test,O=Siddop422,C=IN"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/.android/blockbound-test.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=blockbound" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android" >> "$GITHUB_ENV"
 
       - name: Import project and check scripts
         shell: bash
@@ -92,13 +102,32 @@ jobs:
           mkdir -p godot/build
           "$GODOT_BIN" --headless --path godot --export-release "Windows Desktop" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.exe"
 
-      - name: Export Android APK
+      - name: Compress Windows EXE with UPX
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd godot/build
+          cp BLOCKBOUND.exe BLOCKBOUND-unpacked.exe
+          if upx --best --lzma --no-backup BLOCKBOUND.exe && upx -t BLOCKBOUND.exe; then
+            echo "UPX compression successful"
+            upx -l BLOCKBOUND.exe
+          else
+            echo "UPX could not safely pack this executable; restoring the original."
+            mv -f BLOCKBOUND-unpacked.exe BLOCKBOUND.exe
+          fi
+          rm -f BLOCKBOUND-unpacked.exe
+          test -s BLOCKBOUND.exe
+          stat -c "Compressed Windows EXE: %s bytes" BLOCKBOUND.exe
+
+      - name: Export Android APK (release template)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p godot/build
-          "$GODOT_BIN" --headless --path godot --export-debug "Android APK" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.apk"
+          "$GODOT_BIN" --headless --path godot --export-release "Android APK" "$GITHUB_WORKSPACE/godot/build/BLOCKBOUND.apk"
           test -s godot/build/BLOCKBOUND.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose godot/build/BLOCKBOUND.apk
+          stat -c "Optimized Android APK: %s bytes" godot/build/BLOCKBOUND.apk
 
       - name: Package downloads
         shell: bash
@@ -107,9 +136,9 @@ jobs:
           cd godot/build
           test -s BLOCKBOUND.exe
           test -s BLOCKBOUND.apk
-          zip -q BLOCKBOUND-Windows.zip BLOCKBOUND.exe
-          zip -q BLOCKBOUND-Android-APK.zip BLOCKBOUND.apk
-          zip -q BLOCKBOUND-All-Platforms.zip BLOCKBOUND.exe BLOCKBOUND.apk
+          zip -9 -q BLOCKBOUND-Windows.zip BLOCKBOUND.exe
+          zip -9 -q BLOCKBOUND-Android-APK.zip BLOCKBOUND.apk
+          zip -9 -q BLOCKBOUND-All-Platforms.zip BLOCKBOUND.exe BLOCKBOUND.apk
           sha256sum BLOCKBOUND.exe BLOCKBOUND.apk BLOCKBOUND-All-Platforms.zip > SHA256SUMS.txt
 
       - name: Upload build artifacts
