@@ -14,12 +14,12 @@ The active project is in `godot/`. Open that folder with Godot 4.8 stable.
 - Passive sheep and pigs, hostile zombies and cave crawlers with simple roam/chase/attack AI.
 - Expanded crafting progression: planks, sticks, wood/stone/iron pickaxes, wood/stone/iron swords, polished stone, bricks, lanterns, storage chests, obsidian, crafting tables and furnaces.
 - Scrollable 19-item hotbar with keyboard cycling and weapon-specific melee damage.
-- Direct-IP/ LAN co-op for up to 8 clients: player avatars, shared block edits, host-synced world edits and mob snapshots, plus server-side mob targeting and combat.
+- Direct-IP/LAN co-op for up to 8 clients: player avatars, shared block edits, host-synced world edits and mob snapshots, plus server-side mob targeting and combat.
 - Day/night cycle, custom cloud-and-star sky shader, sun disk, bloom, dynamic sun lighting, shadows, fog and translucent animated water.
 - Graphics presets, window resolution, 3D render scaling, render distance, FOV, mouse sensitivity, texture filtering, bloom, clouds, shadow distance, VSync, fullscreen and gravity settings.
 - Custom key binding screen and Android touch movement/look/mine/place/jump/craft/attack controls.
 - Autosave for block edits, player position, health, inventory, time, settings and custom bindings.
-- Offline runtime. No external runtime assets or network services.
+- Single-player works offline with all assets generated locally. Co-op uses direct ENet networking on UDP port 24800 and does not depend on a matchmaking service.
 
 ## Controls
 
